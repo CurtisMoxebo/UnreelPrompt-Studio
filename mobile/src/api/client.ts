@@ -66,7 +66,25 @@ async function request<T>(
     }
   }
 
-  const res = await fetch(`${baseUrl}${path}`, { ...options, headers });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}${path}`, {
+      ...options,
+      headers,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if ((err as Error).name === "AbortError") {
+      throw new Error(
+        `Timed out connecting to ${baseUrl}. Make sure your phone is on the same Wi-Fi and Windows Firewall allows port 8000.`
+      );
+    }
+    throw new Error(`Cannot reach ${baseUrl}: ${(err as Error).message}`);
+  } finally {
+    clearTimeout(timer);
+  }
   if (res.status === 204) {
     return undefined as unknown as T;
   }
