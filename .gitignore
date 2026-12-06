@@ -32,6 +32,7 @@ npm-debug.log*
 *.mkv
 *.wav
 *.png
+!mobile/assets/*.png
 *.jpg
 *.jpeg
 *.webp
