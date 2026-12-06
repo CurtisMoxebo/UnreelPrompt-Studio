@@ -7,6 +7,7 @@
     "icon": "./assets/icon.png",
     "scheme": "unreelprompt",
     "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B0D14",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",

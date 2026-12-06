@@ -12,6 +12,7 @@ export default function TabsLayout() {
         headerStyle: { backgroundColor: colors.bg },
         headerTintColor: colors.text,
         headerShadowVisible: false,
+        sceneStyle: { backgroundColor: colors.bg },
       }}
     >
       <Tabs.Screen

@@ -40,9 +40,11 @@ function RootGate() {
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <StatusBar style="light" />
-      <RootGate />
-    </AuthProvider>
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <AuthProvider>
+        <StatusBar style="light" />
+        <RootGate />
+      </AuthProvider>
+    </View>
   );
 }
