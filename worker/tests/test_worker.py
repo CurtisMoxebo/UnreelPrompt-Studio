@@ -1,0 +1,111 @@
+"""Regression tests for RunPod worker workflow builders and task dispatch."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+
+WORKER_DIR = Path(__file__).resolve().parents[1]
+if str(WORKER_DIR) not in sys.path:
+    sys.path.insert(0, str(WORKER_DIR))
+
+from handler import dispatch_job  # noqa: E402
+from workflows.base import (  # noqa: E402
+    resolve_image_dimensions,
+    resolve_video_dimensions,
+    seconds_to_ltx_frames,
+)
+from workflows.flux_image import build_flux_image_workflow  # noqa: E402
+from workflows.ltx25_scene import build_ltx25_scene_workflow  # noqa: E402
+
+
+def test_seconds_to_ltx_frames_satisfies_8n_plus_1() -> None:
+    for sec in (1, 3, 5, 8, 10):
+        frames = seconds_to_ltx_frames(sec, fps=24)
+        assert (frames - 1) % 8 == 0
+        assert frames >= 9
+
+
+def test_seconds_to_ltx_frames_rejects_over_10s() -> None:
+    with pytest.raises(ValueError):
+        seconds_to_ltx_frames(11)
+    with pytest.raises(ValueError):
+        seconds_to_ltx_frames(0)
+
+
+def test_aspect_ratio_dimensions() -> None:
+    assert resolve_image_dimensions("9:16") == (768, 1280)
+    assert resolve_image_dimensions("16:9") == (1280, 768)
+    assert resolve_video_dimensions("9:16") == (544, 960)
+    assert resolve_video_dimensions("16:9") == (960, 544)
+    with pytest.raises(ValueError):
+        resolve_video_dimensions("4:3")
+
+
+def test_flux_workflow_structure() -> None:
+    wf = build_flux_image_workflow("a cinematic hero portrait", aspect_ratio="16:9", seed=7)
+    assert wf["2"]["inputs"]["text"] == "a cinematic hero portrait"
+    assert wf["4"]["inputs"]["width"] == 1280
+    assert wf["4"]["inputs"]["height"] == 768
+    assert wf["5"]["inputs"]["seed"] == 7
+
+
+def test_ltx25_workflow_text_and_image_modes() -> None:
+    t2v = build_ltx25_scene_workflow("waves crashing at sunset", duration_seconds=6, aspect_ratio="9:16")
+    assert "8" not in t2v
+    assert t2v["7"]["inputs"]["width"] == 544
+    assert t2v["7"]["inputs"]["height"] == 960
+    assert t2v["16"]["class_type"] == "SaveVideo"
+
+    i2v = build_ltx25_scene_workflow(
+        "waves crashing at sunset",
+        duration_seconds=6,
+        aspect_ratio="9:16",
+        reference_image_name="hero.png",
+    )
+    assert i2v["8"]["inputs"]["image"] == "hero.png"
+    assert i2v["9"]["class_type"] == "LTXVImgToVideo"
+
+
+def test_dispatch_job_routes_generate_image_and_video(tmp_path: Path) -> None:
+    fake_img = tmp_path / "out.png"
+    fake_img.write_bytes(b"png")
+    fake_vid = tmp_path / "out.mp4"
+    fake_vid.write_bytes(b"mp4")
+
+    comfy = MagicMock()
+    comfy.execute_workflow.side_effect = [[fake_img], [fake_vid]]
+    comfy.upload_input_file.return_value = "ref.png"
+
+    storage = MagicMock()
+    storage.download_file.return_value = fake_img
+
+    res_img = dispatch_job(
+        {"task": "generate_image", "prompt": "hero", "output_key": "tmp/hero.png"},
+        comfy=comfy,
+        storage=storage,
+    )
+    assert res_img == {"output_key": "tmp/hero.png", "task": "generate_image"}
+    storage.upload_file.assert_called_with(fake_img, "tmp/hero.png", content_type="image/png")
+
+    res_vid = dispatch_job(
+        {
+            "task": "generate_video",
+            "prompt": "scene 1",
+            "duration_seconds": 5,
+            "reference_image_key": "tmp/hero.png",
+            "output_key": "tmp/scene1.mp4",
+        },
+        comfy=comfy,
+        storage=storage,
+    )
+    assert res_vid == {"output_key": "tmp/scene1.mp4", "task": "generate_video"}
+    storage.upload_file.assert_called_with(fake_vid, "tmp/scene1.mp4", content_type="video/mp4")
+
+
+def test_dispatch_job_rejects_unknown_task() -> None:
+    with pytest.raises(ValueError, match="Unknown task"):
+        dispatch_job({"task": "nonexistent"}, comfy=MagicMock(), storage=MagicMock())

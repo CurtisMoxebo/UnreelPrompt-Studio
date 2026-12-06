@@ -1,0 +1,8 @@
+runpod_volume:
+  base_path: /runpod-volume/models
+  diffusion_models: diffusion_models
+  text_encoders: text_encoders
+  clip: text_encoders
+  vae: vae
+  latent_upscale_models: latent_upscale_models
+  checkpoints: checkpoints
