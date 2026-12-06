@@ -4,6 +4,7 @@ import * as Device from "expo-device";
 import { useRouter } from "expo-router";
 import { api } from "../../src/api/client";
 import { ChipSelector } from "../../src/components/ChipSelector";
+import { DropdownSelector } from "../../src/components/DropdownSelector";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { colors, radii, spacing } from "../../src/theme/tokens";
 import type { AspectRatio, CatalogItem, CharacterType } from "../../src/types";
@@ -93,7 +94,7 @@ export default function CustomVideoScreen() {
         onChange={(v) => setCharacterType(v as CharacterType)}
       />
 
-      <ChipSelector
+      <DropdownSelector
         label="Video Type / Genre"
         options={genres}
         selected={genre}
