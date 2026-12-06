@@ -1,0 +1,128 @@
+"""End-to-end regression tests for Custom Video, Personalized Video, DB records, and R2 cleanup."""
+
+from __future__ import annotations
+
+import time
+
+from fastapi.testclient import TestClient
+
+from tests.conftest import register_and_get_headers
+
+
+def _wait_for_job(client: TestClient, headers: dict[str, str], job_id: str) -> dict:
+    for _ in range(60):
+        resp = client.get(f"/generate/jobs/{job_id}", headers=headers)
+        assert resp.status_code == 200
+        data = resp.json()
+        if data["status"] in ("completed", "failed"):
+            return data
+        time.sleep(0.05)
+    raise AssertionError("Job did not finish in time")
+
+
+def test_custom_video_pipeline_db_record_and_r2_cleanup(client: TestClient) -> None:
+    headers = register_and_get_headers(client, email="creator@example.com", username="creator")
+    start = client.post(
+        "/generate/custom_video",
+        headers={**headers, "X-Forwarded-For": "203.0.113.42"},
+        json={
+            "character_type": "animated",
+            "genre": "scifi",
+            "min_length_seconds": 15,
+            "max_length_seconds": 25,
+            "aspect_ratio": "9:16",
+            "phone_model": "iPhone 16 Pro",
+        },
+    )
+    assert start.status_code == 202
+    job_id = start.json()["job_id"]
+
+    final = _wait_for_job(client, headers, job_id)
+    assert final["status"] == "completed", final
+    assert final["progress_percent"] == 100
+    assert final["video_id"] is not None
+    assert final["download_url"] is not None
+
+    # Verify the video is downloadable
+    dl = client.get(final["download_url"])
+    assert dl.status_code == 200
+    assert len(dl.content) > 0
+
+    # Verify DB record in History contains all required metadata
+    history = client.get("/videos", headers=headers)
+    assert history.status_code == 200
+    videos = history.json()
+    assert len(videos) == 1
+    rec = videos[0]
+    assert rec["video_type"] == "custom_video"
+    assert rec["user_ip"] == "203.0.113.42"
+    assert rec["phone_model"] == "iPhone 16 Pro"
+    assert rec["length_seconds"] > 0
+    assert rec["generation_time_seconds"] >= 0
+    assert rec["r2_deleted"] is False
+
+    # Update title
+    patched = client.patch(
+        f"/videos/{rec['id']}",
+        headers=headers,
+        json={"title": "My Awesome Sci-Fi Short"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["title"] == "My Awesome Sci-Fi Short"
+
+    # Confirm saved on phone -> deletes object from storage immediately
+    confirmed = client.post(f"/videos/{rec['id']}/confirm-saved", headers=headers)
+    assert confirmed.status_code == 200
+    assert confirmed.json()["r2_deleted"] is True
+    assert confirmed.json()["download_url"] is None
+    assert client.get(final["download_url"]).status_code == 404
+
+    # Another user cannot see or delete this video
+    other_headers = register_and_get_headers(client, email="other@example.com", username="other")
+    assert client.get("/videos", headers=other_headers).json() == []
+    assert client.delete(f"/videos/{rec['id']}", headers=other_headers).status_code == 404
+
+    # Owner deletes video record
+    assert client.delete(f"/videos/{rec['id']}", headers=headers).status_code == 204
+    assert client.get("/videos", headers=headers).json() == []
+
+
+def test_personalized_video_with_uploaded_image_and_prompt_resource(client: TestClient) -> None:
+    headers = register_and_get_headers(client, email="director@example.com", username="director")
+
+    # Upload an image resource
+    upload = client.post(
+        "/generate/uploads",
+        headers=headers,
+        files={"file": ("hero.png", b"\x89PNG\r\n\x1a\nfake", "image/png")},
+    )
+    assert upload.status_code == 201
+    uploaded_key = upload.json()["object_key"]
+
+    start = client.post(
+        "/generate/personalized_video",
+        headers=headers,
+        json={
+            "title": "City Chase",
+            "aspect_ratio": "16:9",
+            "phone_model": "Pixel 9",
+            "resources": [
+                {"resource_id": "img_1", "kind": "image", "label": "Hero", "object_key": uploaded_key},
+                {"resource_id": "bg_1", "kind": "prompt", "label": "City", "prompt": "Neon rainy street at night"},
+            ],
+            "scenes": [
+                {"script": "Hero sprints down neon alley.", "duration_seconds": 6, "resource_ids": ["img_1"], "use_previous_frame": False},
+                {"script": "Hero leaps over a puddle.", "duration_seconds": 8, "resource_ids": ["bg_1"], "use_previous_frame": True},
+            ],
+        },
+    )
+    assert start.status_code == 202
+    final = _wait_for_job(client, headers, start.json()["job_id"])
+    assert final["status"] == "completed", final
+
+    videos = client.get("/videos", headers=headers).json()
+    assert len(videos) == 1
+    assert videos[0]["title"] == "City Chase"
+    assert videos[0]["video_type"] == "personalized_video"
+    assert videos[0]["length_seconds"] == 14.0
+    assert videos[0]["aspect_ratio"] == "16:9"
