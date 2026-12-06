@@ -1,0 +1,141 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SecureStore from "expo-secure-store";
+import type {
+  AuthResponse,
+  CatalogResponse,
+  CustomVideoRequest,
+  JobStatus,
+  PersonalizedVideoRequest,
+  User,
+  VideoRecord,
+} from "../types";
+
+const TOKEN_KEY = "unreelprompt_auth_token";
+const API_URL_KEY = "unreelprompt_api_url";
+export const DEFAULT_API_URL = "http://127.0.0.1:8000";
+
+export async function getApiBaseUrl(): Promise<string> {
+  const saved = await AsyncStorage.getItem(API_URL_KEY);
+  return (saved || DEFAULT_API_URL).replace(/\/+$/, "");
+}
+
+export async function setApiBaseUrl(url: string): Promise<void> {
+  await AsyncStorage.setItem(API_URL_KEY, url.trim().replace(/\/+$/, ""));
+}
+
+export async function getStoredToken(): Promise<string | null> {
+  try {
+    return await SecureStore.getItemAsync(TOKEN_KEY);
+  } catch {
+    return AsyncStorage.getItem(TOKEN_KEY);
+  }
+}
+
+export async function setStoredToken(token: string | null): Promise<void> {
+  try {
+    if (token) {
+      await SecureStore.setItemAsync(TOKEN_KEY, token);
+    } else {
+      await SecureStore.deleteItemAsync(TOKEN_KEY);
+    }
+  } catch {
+    if (token) {
+      await AsyncStorage.setItem(TOKEN_KEY, token);
+    } else {
+      await AsyncStorage.removeItem(TOKEN_KEY);
+    }
+  }
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  auth = true
+): Promise<T> {
+  const baseUrl = await getApiBaseUrl();
+  const headers: Record<string, string> = {
+    ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+    ...(options.headers as Record<string, string> | undefined),
+  };
+
+  if (auth) {
+    const token = await getStoredToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  }
+
+  const res = await fetch(`${baseUrl}${path}`, { ...options, headers });
+  if (res.status === 204) {
+    return undefined as unknown as T;
+  }
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) {
+    const detail =
+      typeof data?.detail === "string"
+        ? data.detail
+        : Array.isArray(data?.detail)
+          ? data.detail.map((d: { msg?: string }) => d.msg).join(", ")
+          : `Request failed (${res.status})`;
+    throw new Error(detail);
+  }
+  return data as T;
+}
+
+export const api = {
+  register: (email: string, username: string, password: string) =>
+    request<AuthResponse>(
+      "/auth/register",
+      { method: "POST", body: JSON.stringify({ email, username, password }) },
+      false
+    ),
+
+  login: (email: string, password: string) =>
+    request<AuthResponse>(
+      "/auth/login",
+      { method: "POST", body: JSON.stringify({ email, password }) },
+      false
+    ),
+
+  me: () => request<User>("/auth/me"),
+
+  getCatalog: () => request<CatalogResponse>("/catalog", {}, false),
+
+  uploadResource: async (uri: string, filename: string, mimeType: string) => {
+    const form = new FormData();
+    form.append("file", { uri, name: filename, type: mimeType } as unknown as Blob);
+    return request<{ object_key: string; filename: string }>("/generate/uploads", {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  startCustomVideo: (payload: CustomVideoRequest) =>
+    request<JobStatus>("/generate/custom_video", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  startPersonalizedVideo: (payload: PersonalizedVideoRequest) =>
+    request<JobStatus>("/generate/personalized_video", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getJobStatus: (jobId: string) => request<JobStatus>(`/generate/jobs/${jobId}`),
+
+  listVideos: () => request<VideoRecord[]>("/videos"),
+
+  updateVideoTitle: (videoId: string, title: string) =>
+    request<VideoRecord>(`/videos/${videoId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+    }),
+
+  confirmVideoSaved: (videoId: string) =>
+    request<VideoRecord>(`/videos/${videoId}/confirm-saved`, { method: "POST" }),
+
+  deleteVideo: (videoId: string) =>
+    request<void>(`/videos/${videoId}`, { method: "DELETE" }),
+};

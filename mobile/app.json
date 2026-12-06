@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "UnreelPrompt Studio",
+    "slug": "unreelprompt-studio",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "unreelprompt",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSPhotoLibraryAddUsageDescription": "Save generated AI videos to your photo gallery.",
+        "NSPhotoLibraryUsageDescription": "Pick reference images or videos for personalized AI videos."
+      }
+    },
+    "android": {
+      "permissions": [
+        "READ_MEDIA_IMAGES",
+        "READ_MEDIA_VIDEO"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store"
+    ]
+  }
+}
