@@ -11,6 +11,7 @@ export default function TabsLayout() {
 
   return (
     <Tabs
+      safeAreaInsets={{ bottom: 0 }}
       screenOptions={{
         headerStyle: { backgroundColor: colors.bg },
         headerTintColor: colors.text,
@@ -19,6 +20,7 @@ export default function TabsLayout() {
         tabBarInactiveTintColor: colors.textMuted,
         tabBarShowLabel: false,
         tabBarItemStyle: styles.item,
+        tabBarIconStyle: styles.icon,
         tabBarStyle: [
           styles.floatingBar,
           { bottom: bottomOffset },
@@ -95,7 +97,12 @@ const styles = StyleSheet.create({
     }),
   },
   item: {
+    height: 58,
     justifyContent: "center",
     alignItems: "center",
+  },
+  icon: {
+    marginTop: 0,
+    marginBottom: 0,
   },
 });
