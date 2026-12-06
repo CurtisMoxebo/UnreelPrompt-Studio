@@ -43,6 +43,7 @@ class ComfyClient:
                 str(self.port),
                 "--disable-auto-launch",
                 "--disable-mmap",
+                "--disable-dynamic-vram",
             ],
             cwd=str(self.comfy_dir),
             stdout=log_fh,
