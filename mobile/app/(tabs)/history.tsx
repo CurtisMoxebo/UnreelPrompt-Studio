@@ -134,7 +134,10 @@ export default function HistoryScreen() {
                 {formatDuration(item.length_seconds)}
               </Text>
               <Text style={styles.date}>
-                Generated in {formatDuration(item.generation_time_seconds)}
+                GPU: {formatDuration(item.gpu_execution_seconds ?? item.generation_time_seconds)}
+                {typeof item.estimated_cost_usd === "number"
+                  ? ` • ~$${item.estimated_cost_usd.toFixed(4)}`
+                  : ""}
               </Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />

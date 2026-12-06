@@ -92,6 +92,9 @@ export function VideoModal({
             <Text style={styles.muted}>
               {video.video_type.replace("_", " ")} • {video.aspect_ratio} •{" "}
               {formatDuration(video.length_seconds)}
+              {typeof video.estimated_cost_usd === "number"
+                ? ` • ~$${video.estimated_cost_usd.toFixed(4)}`
+                : ""}
             </Text>
           </View>
 

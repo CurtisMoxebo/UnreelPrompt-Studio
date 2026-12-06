@@ -80,6 +80,8 @@ export interface JobStatus {
   video_id: string | null;
   title: string | null;
   download_url: string | null;
+  gpu_execution_seconds?: number;
+  estimated_cost_usd?: number;
   steps: PipelineStep[];
 }
 
@@ -90,6 +92,8 @@ export interface VideoRecord {
   aspect_ratio: AspectRatio;
   length_seconds: number;
   generation_time_seconds: number;
+  gpu_execution_seconds?: number;
+  estimated_cost_usd?: number;
   user_ip: string;
   phone_model: string;
   r2_deleted: boolean;

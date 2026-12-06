@@ -6,8 +6,9 @@ import { api } from "../../src/api/client";
 import { PipelineTracker } from "../../src/components/PipelineTracker";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { downloadVideoToDevice } from "../../src/services/localVideos";
-import { colors, spacing } from "../../src/theme/tokens";
+import { colors, radii, spacing } from "../../src/theme/tokens";
 import type { JobStatus } from "../../src/types";
+import { formatDuration } from "../../src/utils/validation";
 
 export default function GenerationProgressScreen() {
   const { jobId } = useLocalSearchParams<{ jobId: string }>();
@@ -90,6 +91,23 @@ export default function GenerationProgressScreen() {
           </View>
         ) : null}
 
+        {job?.status === "completed" ? (
+          <View style={styles.costCard}>
+            <View style={styles.costRow}>
+              <Text style={styles.costLabel}>GPU Execution Time</Text>
+              <Text style={styles.costValue}>
+                {formatDuration(job.gpu_execution_seconds ?? 0)}
+              </Text>
+            </View>
+            <View style={styles.costRow}>
+              <Text style={styles.costLabel}>Estimated Cost</Text>
+              <Text style={styles.costAccent}>
+                ${(job.estimated_cost_usd ?? 0).toFixed(4)} USD
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
         {job?.status === "failed" ? (
           <Text style={styles.error}>{job.error || "Generation failed."}</Text>
         ) : null}
@@ -140,6 +158,22 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   bannerText: { color: colors.success, fontWeight: "600", fontSize: 14 },
+  costCard: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radii.md,
+    padding: spacing.md,
+    gap: spacing.xs,
+  },
+  costRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  costLabel: { color: colors.textMuted, fontSize: 13, fontWeight: "600" },
+  costValue: { color: colors.text, fontSize: 14, fontWeight: "700" },
+  costAccent: { color: colors.accent, fontSize: 15, fontWeight: "800" },
   error: { color: colors.danger, fontSize: 14 },
   footer: {
     paddingHorizontal: spacing.lg,
