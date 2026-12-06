@@ -8,7 +8,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { ResizeMode, Video } from "expo-av";
+import { useVideoPlayer, VideoView } from "expo-video";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, radii, spacing } from "../theme/tokens";
 import type { VideoRecord } from "../types";
@@ -43,9 +43,12 @@ export function VideoModal({
     setTitle(video?.title ?? "");
   }, [video]);
 
-  if (!video) return null;
+  const playbackUri = localUri || video?.download_url || null;
+  const player = useVideoPlayer(playbackUri, (p) => {
+    p.loop = false;
+  });
 
-  const playbackUri = localUri || video.download_url;
+  if (!video) return null;
 
   const handleRename = async () => {
     if (!title.trim() || title.trim() === video.title) return;
@@ -70,12 +73,11 @@ export function VideoModal({
 
           <View style={styles.playerWrap}>
             {playbackUri ? (
-              <Video
-                source={{ uri: playbackUri }}
+              <VideoView
+                player={player}
                 style={styles.player}
-                useNativeControls
-                resizeMode={ResizeMode.CONTAIN}
-                shouldPlay={false}
+                nativeControls
+                contentFit="contain"
               />
             ) : (
               <View style={styles.noVideo}>
