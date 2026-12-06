@@ -21,20 +21,13 @@ interface TabBarProps {
       };
     }
   >;
-  navigation: {
-    emit: (event: {
-      type: "tabPress";
-      target: string;
-      canPreventDefault: boolean;
-    }) => { defaultPrevented: boolean };
-    navigate: (name: string, params?: object) => void;
-  };
+  navigateToTab: (routeKey: string) => void;
 }
 
 export function FloatingTabBar({
   state,
   descriptors,
-  navigation,
+  navigateToTab,
 }: TabBarProps) {
   const insets = useSafeAreaInsets();
   const bottomOffset = Math.max(insets.bottom + 14, 28);
@@ -44,18 +37,6 @@ export function FloatingTabBar({
       {state.routes.map((route, index) => {
         const { options } = descriptors[route.key];
         const isFocused = state.index === index;
-
-        const onPress = () => {
-          const event = navigation.emit({
-            type: "tabPress",
-            target: route.key,
-            canPreventDefault: true,
-          });
-          if (!isFocused && !event.defaultPrevented) {
-            navigation.navigate(route.name, route.params);
-          }
-        };
-
         const color = isFocused ? colors.primary : colors.textMuted;
 
         return (
@@ -64,7 +45,11 @@ export function FloatingTabBar({
             accessibilityRole="button"
             accessibilityState={isFocused ? { selected: true } : {}}
             accessibilityLabel={options.title ?? route.name}
-            onPress={onPress}
+            onPress={() => {
+              if (!isFocused) {
+                navigateToTab(route.key);
+              }
+            }}
             style={[styles.tabButton, isFocused && styles.tabButtonActive]}
           >
             {options.tabBarIcon?.({ focused: isFocused, color, size: 24 })}
