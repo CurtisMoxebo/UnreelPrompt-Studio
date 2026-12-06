@@ -89,7 +89,10 @@ class ComfyClient:
                 json={"prompt": workflow, "client_id": client_id},
                 timeout=30,
             )
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                raise RuntimeError(
+                    f"ComfyUI rejected workflow (HTTP {resp.status_code}): {resp.text}"
+                )
             prompt_id = resp.json()["prompt_id"]
 
             while True:

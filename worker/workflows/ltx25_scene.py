@@ -51,7 +51,7 @@ def build_ltx25_scene_workflow(
             "inputs": {"vae_name": LTX_VIDEO_VAE},
         },
         "4": {
-            "class_type": "LTXVAudioVAELoader",
+            "class_type": "VAELoader",
             "inputs": {"vae_name": LTX_AUDIO_VAE},
         },
         "5": {
@@ -148,13 +148,20 @@ def build_ltx25_scene_workflow(
                 "inputs": {"samples": ["13", 1], "audio_vae": ["4", 0]},
             },
             "16": {
-                "class_type": "SaveVideo",
+                "class_type": "CreateVideo",
                 "inputs": {
                     "images": ["14", 0],
                     "audio": ["15", 0],
                     "fps": fps,
+                },
+            },
+            "17": {
+                "class_type": "SaveVideo",
+                "inputs": {
+                    "video": ["16", 0],
                     "filename_prefix": filename_prefix,
                     "format": "mp4",
+                    "codec": "h264",
                 },
             },
         }
