@@ -21,7 +21,7 @@ RUN git clone --depth 1 https://github.com/comfyanonymous/ComfyUI.git ${COMFYUI_
 
 WORKDIR /app
 COPY requirements.txt /app/requirements.txt
-RUN python3 -m pip install --no-cache-dir -r /app/requirements.txt
+RUN python3 -m pip install --no-cache-dir --ignore-installed -r /app/requirements.txt
 
 COPY extra_model_paths.yaml ${COMFYUI_DIR}/extra_model_paths.yaml
 COPY . /app
