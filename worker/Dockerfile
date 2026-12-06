@@ -1,4 +1,4 @@
-FROM runpod/pytorch:2.2.0-cu1290-torch280-ubuntu2404
+FROM runpod/pytorch:2.2.0-cu1300-torch291-ubuntu2404
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \

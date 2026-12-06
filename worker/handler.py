@@ -33,7 +33,7 @@ def handle_generate_image(
         seed=int(payload.get("seed", 42)),
         steps=int(payload.get("steps", 4)),
     )
-    outputs = comfy.execute_workflow(workflow, timeout_seconds=180)
+    outputs = comfy.execute_workflow(workflow, timeout_seconds=360)
     if not outputs:
         raise RuntimeError("Flux workflow produced no output image")
     output_key = payload["output_key"]
