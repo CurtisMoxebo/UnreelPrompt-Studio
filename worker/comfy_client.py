@@ -42,6 +42,7 @@ class ComfyClient:
                 "--port",
                 str(self.port),
                 "--disable-auto-launch",
+                "--disable-mmap",
             ],
             cwd=str(self.comfy_dir),
             stdout=log_fh,
@@ -114,7 +115,15 @@ class ComfyClient:
             time.sleep(1.0)
 
         if entry is None:
-            raise TimeoutError(f"ComfyUI prompt {prompt_id} did not finish within {timeout_seconds}s")
+            log_path = Path("/tmp/comfyui.log")
+            tail = (
+                log_path.read_text(encoding="utf-8", errors="ignore")[-2000:]
+                if log_path.exists()
+                else ""
+            )
+            raise TimeoutError(
+                f"ComfyUI prompt {prompt_id} did not finish within {timeout_seconds}s.\nLast logs:\n{tail}"
+            )
 
         status_info = entry.get("status", {})
         if status_info.get("status_str") == "error":
