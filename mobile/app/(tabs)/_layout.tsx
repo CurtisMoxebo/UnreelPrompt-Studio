@@ -17,7 +17,7 @@ export default function TabsLayout() {
         headerShadowVisible: false,
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textMuted,
-        tabBarLabelStyle: styles.label,
+        tabBarShowLabel: false,
         tabBarItemStyle: styles.item,
         tabBarStyle: [
           styles.floatingBar,
@@ -74,14 +74,14 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     marginHorizontal: 36,
-    height: 64,
-    borderRadius: 32,
+    height: 58,
+    borderRadius: 29,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderTopWidth: 1,
     borderColor: colors.border,
-    paddingBottom: 6,
-    paddingTop: 6,
+    paddingBottom: 0,
+    paddingTop: 0,
     ...Platform.select({
       ios: {
         shadowColor: "#000",
@@ -95,10 +95,7 @@ const styles = StyleSheet.create({
     }),
   },
   item: {
-    paddingVertical: 2,
-  },
-  label: {
-    fontSize: 11,
-    fontWeight: "700",
+    justifyContent: "center",
+    alignItems: "center",
   },
 });
