@@ -14,6 +14,7 @@ import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../../src/api/client";
+import { AspectRatioSelector } from "../../src/components/AspectRatioSelector";
 import { ChipSelector } from "../../src/components/ChipSelector";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { colors, radii, spacing } from "../../src/theme/tokens";
@@ -166,14 +167,9 @@ export default function PersonalizedVideoScreen() {
         />
       </View>
 
-      <ChipSelector
-        label="Aspect Ratio"
-        options={[
-          { id: "9:16", label: "9:16 (Vertical)" },
-          { id: "16:9", label: "16:9 (Landscape)" },
-        ]}
+      <AspectRatioSelector
         selected={aspectRatio}
-        onChange={(v) => setAspectRatio(v as AspectRatio)}
+        onChange={setAspectRatio}
       />
 
       {/* Resources section */}

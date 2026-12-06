@@ -3,6 +3,7 @@ import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from "react-nati
 import * as Device from "expo-device";
 import { useRouter } from "expo-router";
 import { api } from "../../src/api/client";
+import { AspectRatioSelector } from "../../src/components/AspectRatioSelector";
 import { ChipSelector } from "../../src/components/ChipSelector";
 import { DropdownSelector } from "../../src/components/DropdownSelector";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
@@ -29,16 +30,10 @@ const FALLBACK_GENRES: CatalogItem[] = [
   { id: "documentary", label: "Documentary" },
 ];
 
-const FALLBACK_ASPECTS: CatalogItem[] = [
-  { id: "9:16", label: "9:16 (Vertical)" },
-  { id: "16:9", label: "16:9 (Landscape)" },
-];
-
 export default function CustomVideoScreen() {
   const router = useRouter();
   const [characterTypes, setCharacterTypes] = useState(FALLBACK_CHARACTERS);
   const [genres, setGenres] = useState(FALLBACK_GENRES);
-  const [aspectRatios, setAspectRatios] = useState(FALLBACK_ASPECTS);
 
   const [characterType, setCharacterType] = useState<CharacterType>("real_human");
   const [genre, setGenre] = useState<string>("comedy");
@@ -53,7 +48,6 @@ export default function CustomVideoScreen() {
       .then((cat) => {
         if (cat.character_types.length) setCharacterTypes(cat.character_types);
         if (cat.video_genres.length) setGenres(cat.video_genres);
-        if (cat.aspect_ratios.length) setAspectRatios(cat.aspect_ratios);
       })
       .catch(() => {});
   }, []);
@@ -126,11 +120,9 @@ export default function CustomVideoScreen() {
         </View>
       </View>
 
-      <ChipSelector
-        label="Aspect Ratio"
-        options={aspectRatios}
+      <AspectRatioSelector
         selected={aspectRatio}
-        onChange={(v) => setAspectRatio(v as AspectRatio)}
+        onChange={setAspectRatio}
       />
 
       <PrimaryButton
