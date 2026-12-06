@@ -39,7 +39,7 @@ jobs:
         run: pytest tests -v
 
   mobile-tests:
-    name: Mobile Typecheck & Unit Tests
+    name: Mobile Typecheck, Tests & App Builds
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -57,6 +57,10 @@ jobs:
         run: npm run typecheck
       - name: Run mobile unit tests
         run: npm test
+      - name: Build Android app bundle
+        run: npx expo export --platform android --output-dir dist-android
+      - name: Build iOS app bundle
+        run: npx expo export --platform ios --output-dir dist-ios
 
   docker-validate:
     name: Docker Compose & Backend Image Build
