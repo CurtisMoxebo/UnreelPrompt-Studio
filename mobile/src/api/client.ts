@@ -12,7 +12,8 @@ import type {
 
 const TOKEN_KEY = "unreelprompt_auth_token";
 const API_URL_KEY = "unreelprompt_api_url";
-export const DEFAULT_API_URL = "http://127.0.0.1:8000";
+export const DEFAULT_API_URL =
+  process.env.EXPO_PUBLIC_API_URL || "http://192.168.0.15:8000";
 
 export async function getApiBaseUrl(): Promise<string> {
   const saved = await AsyncStorage.getItem(API_URL_KEY);
