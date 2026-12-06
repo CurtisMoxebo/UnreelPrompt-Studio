@@ -29,7 +29,7 @@ class Settings(BaseSettings):
 
     # Gemini API (external script LLM)
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.8-flash"
 
     # RunPod Serverless
     runpod_api_key: str = ""
