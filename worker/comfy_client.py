@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -27,12 +28,14 @@ class ComfyClient:
         self.base_url = f"http://{self.host}:{self.port}"
         self._proc: subprocess.Popen[bytes] | None = None
 
-    def ensure_started(self, timeout_seconds: int = 120) -> None:
+    def ensure_started(self, timeout_seconds: int = 180) -> None:
         if self._is_alive():
             return
+        log_path = Path("/tmp/comfyui.log")
+        log_fh = log_path.open("w+", encoding="utf-8")
         self._proc = subprocess.Popen(
             [
-                "python",
+                sys.executable,
                 str(self.comfy_dir / "main.py"),
                 "--listen",
                 self.host,
@@ -41,13 +44,22 @@ class ComfyClient:
                 "--disable-auto-launch",
             ],
             cwd=str(self.comfy_dir),
+            stdout=log_fh,
+            stderr=subprocess.STDOUT,
         )
         deadline = time.monotonic() + timeout_seconds
         while time.monotonic() < deadline:
             if self._is_alive():
                 return
+            rc = self._proc.poll()
+            if rc is not None:
+                tail = log_path.read_text(encoding="utf-8", errors="ignore")[-2000:]
+                raise RuntimeError(f"ComfyUI exited early (code {rc}):\n{tail}")
             time.sleep(1.0)
-        raise RuntimeError(f"ComfyUI did not become ready within {timeout_seconds}s")
+        tail = log_path.read_text(encoding="utf-8", errors="ignore")[-2000:]
+        raise RuntimeError(
+            f"ComfyUI did not become ready within {timeout_seconds}s. Last logs:\n{tail}"
+        )
 
     def _is_alive(self) -> bool:
         try:
