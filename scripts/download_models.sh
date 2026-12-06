@@ -24,18 +24,26 @@ mkdir -p \
   "${MODELS_ROOT}/latent_upscale_models" \
   "${MODELS_ROOT}/checkpoints"
 
-pip install -q --upgrade "huggingface_hub[cli,hf_transfer]"
-export HF_HUB_ENABLE_HF_TRANSFER=1
+pip install -q --upgrade huggingface_hub
 
 download_file() {
   local repo="$1"
   local remote_path="$2"
   local local_dir="$3"
   echo "==> Downloading ${repo}/${remote_path} ..."
-  huggingface-cli download "${repo}" "${remote_path}" \
-    --token "${HF_TOKEN}" \
-    --local-dir "${local_dir}" \
-    --local-dir-use-symlinks False
+  python3 - "$repo" "$remote_path" "$local_dir" <<'PY'
+import os, sys
+from huggingface_hub import hf_hub_download
+
+repo_id, filename, local_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+path = hf_hub_download(
+    repo_id=repo_id,
+    filename=filename,
+    local_dir=local_dir,
+    token=os.environ["HF_TOKEN"],
+)
+print(f"    Saved -> {path}")
+PY
 }
 
 echo "=== 1/2: Downloading LTX-2.5 (Lightricks/LTX-2.5) ==="
