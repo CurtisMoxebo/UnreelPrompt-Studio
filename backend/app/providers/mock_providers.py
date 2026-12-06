@@ -1,0 +1,113 @@
+"""Deterministic mock providers for local development and regression tests."""
+
+from __future__ import annotations
+
+import asyncio
+import math
+
+from app.providers.base import (
+    AssetSpec,
+    ImageProvider,
+    SceneSpec,
+    ScriptPlan,
+    ScriptProvider,
+    VideoProvider,
+)
+from app.storage.r2 import StorageProvider
+
+# Minimal valid 1x1 PNG bytes
+TINY_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00"
+    b"\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+# Minimal placeholder MP4 header bytes for unit tests when ffmpeg is unavailable
+TINY_MP4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"
+
+
+class MockScriptProvider(ScriptProvider):
+    def __init__(self, delay_seconds: float = 0.0) -> None:
+        self.delay_seconds = delay_seconds
+
+    async def generate_script(
+        self,
+        *,
+        genre: str,
+        character_type: str,
+        min_length_seconds: int,
+        max_length_seconds: int,
+        aspect_ratio: str,
+    ) -> ScriptPlan:
+        if self.delay_seconds > 0:
+            await asyncio.sleep(self.delay_seconds)
+        target = (min_length_seconds + max_length_seconds) / 2.0
+        num_scenes = max(1, math.ceil(target / 10.0))
+        per_scene = round(min(10.0, target / num_scenes), 1)
+        assets = [
+            AssetSpec(
+                asset_id="char_main",
+                kind="character",
+                prompt=f"Lead {character_type} character for a {genre} short video",
+            ),
+            AssetSpec(
+                asset_id="loc_main",
+                kind="location",
+                prompt=f"Cinematic {genre} setting framed in {aspect_ratio}",
+            ),
+        ]
+        scenes = [
+            SceneSpec(
+                index=i,
+                script=f"Scene {i + 1}: {genre} moment with {character_type} lead and ambient sound.",
+                duration_seconds=per_scene,
+                asset_ids=["char_main", "loc_main"],
+                use_previous_frame=i > 0,
+            )
+            for i in range(num_scenes)
+        ]
+        return ScriptPlan(
+            title=f"{genre.title()} {character_type.replace('_', ' ').title()} Short",
+            assets=assets,
+            scenes=scenes,
+        )
+
+
+class MockImageProvider(ImageProvider):
+    def __init__(self, storage: StorageProvider, delay_seconds: float = 0.0) -> None:
+        self.storage = storage
+        self.delay_seconds = delay_seconds
+
+    async def generate_image(
+        self,
+        *,
+        prompt: str,
+        aspect_ratio: str,
+        output_key: str,
+        seed: int = 42,
+    ) -> str:
+        if self.delay_seconds > 0:
+            await asyncio.sleep(self.delay_seconds)
+        self.storage.upload_bytes(TINY_PNG, output_key, content_type="image/png")
+        return output_key
+
+
+class MockVideoProvider(VideoProvider):
+    def __init__(self, storage: StorageProvider, delay_seconds: float = 0.0) -> None:
+        self.storage = storage
+        self.delay_seconds = delay_seconds
+
+    async def generate_scene(
+        self,
+        *,
+        prompt: str,
+        duration_seconds: float,
+        aspect_ratio: str,
+        output_key: str,
+        reference_image_key: str | None = None,
+        seed: int = 42,
+    ) -> str:
+        if self.delay_seconds > 0:
+            await asyncio.sleep(self.delay_seconds)
+        self.storage.upload_bytes(TINY_MP4, output_key, content_type="video/mp4")
+        return output_key

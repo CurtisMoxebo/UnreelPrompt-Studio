@@ -1,0 +1,71 @@
+"""Abstract base classes for pluggable Script, Image, and Video AI providers."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+
+
+@dataclass
+class AssetSpec:
+    asset_id: str
+    kind: str  # "character" | "location" | "prop" | "custom"
+    prompt: str
+
+
+@dataclass
+class SceneSpec:
+    index: int
+    script: str
+    duration_seconds: float
+    asset_ids: list[str] = field(default_factory=list)
+    use_previous_frame: bool = False
+
+
+@dataclass
+class ScriptPlan:
+    title: str
+    assets: list[AssetSpec]
+    scenes: list[SceneSpec]
+
+
+class ScriptProvider(ABC):
+    @abstractmethod
+    async def generate_script(
+        self,
+        *,
+        genre: str,
+        character_type: str,
+        min_length_seconds: int,
+        max_length_seconds: int,
+        aspect_ratio: str,
+    ) -> ScriptPlan:
+        ...
+
+
+class ImageProvider(ABC):
+    @abstractmethod
+    async def generate_image(
+        self,
+        *,
+        prompt: str,
+        aspect_ratio: str,
+        output_key: str,
+        seed: int = 42,
+    ) -> str:
+        ...
+
+
+class VideoProvider(ABC):
+    @abstractmethod
+    async def generate_scene(
+        self,
+        *,
+        prompt: str,
+        duration_seconds: float,
+        aspect_ratio: str,
+        output_key: str,
+        reference_image_key: str | None = None,
+        seed: int = 42,
+    ) -> str:
+        ...

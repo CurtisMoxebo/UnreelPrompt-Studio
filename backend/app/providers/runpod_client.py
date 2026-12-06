@@ -1,0 +1,95 @@
+"""RunPod Serverless client implementing ImageProvider (Flux) and VideoProvider (LTX-2.5)."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any
+
+import httpx
+
+from app.config import Settings
+from app.providers.base import ImageProvider, VideoProvider
+
+
+class RunPodClient:
+    def __init__(self, settings: Settings) -> None:
+        if not settings.runpod_api_key or not settings.runpod_endpoint_id:
+            raise ValueError("RUNPOD_API_KEY and RUNPOD_ENDPOINT_ID are required for RunPod providers")
+        self.api_key = settings.runpod_api_key
+        self.endpoint_id = settings.runpod_endpoint_id
+        self.poll_interval = settings.runpod_poll_interval_seconds
+        self.timeout = settings.runpod_timeout_seconds
+        self.base_url = f"https://api.runpod.ai/v2/{self.endpoint_id}"
+
+    async def run_and_wait(self, payload: dict[str, Any]) -> dict[str, Any]:
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        async with httpx.AsyncClient(timeout=60.0, headers=headers) as client:
+            start = await client.post(f"{self.base_url}/run", json={"input": payload})
+            start.raise_for_status()
+            job_id = start.json()["id"]
+
+            deadline = time.monotonic() + self.timeout
+            while time.monotonic() < deadline:
+                status_resp = await client.get(f"{self.base_url}/status/{job_id}")
+                status_resp.raise_for_status()
+                data = status_resp.json()
+                state = data.get("status")
+                if state == "COMPLETED":
+                    return data.get("output", {})
+                if state in ("FAILED", "CANCELLED", "TIMED_OUT"):
+                    raise RuntimeError(f"RunPod job {job_id} ended with {state}: {data.get('error')}")
+                await asyncio.sleep(self.poll_interval)
+            raise TimeoutError(f"RunPod job {job_id} exceeded {self.timeout}s timeout")
+
+
+class RunPodImageProvider(ImageProvider):
+    def __init__(self, settings: Settings) -> None:
+        self._client = RunPodClient(settings)
+
+    async def generate_image(
+        self,
+        *,
+        prompt: str,
+        aspect_ratio: str,
+        output_key: str,
+        seed: int = 42,
+    ) -> str:
+        output = await self._client.run_and_wait(
+            {
+                "task": "generate_image",
+                "prompt": prompt,
+                "aspect_ratio": aspect_ratio,
+                "output_key": output_key,
+                "seed": seed,
+            }
+        )
+        return str(output.get("output_key", output_key))
+
+
+class RunPodVideoProvider(VideoProvider):
+    def __init__(self, settings: Settings) -> None:
+        self._client = RunPodClient(settings)
+
+    async def generate_scene(
+        self,
+        *,
+        prompt: str,
+        duration_seconds: float,
+        aspect_ratio: str,
+        output_key: str,
+        reference_image_key: str | None = None,
+        seed: int = 42,
+    ) -> str:
+        payload: dict[str, Any] = {
+            "task": "generate_video",
+            "prompt": prompt,
+            "duration_seconds": duration_seconds,
+            "aspect_ratio": aspect_ratio,
+            "output_key": output_key,
+            "seed": seed,
+        }
+        if reference_image_key:
+            payload["reference_image_key"] = reference_image_key
+        output = await self._client.run_and_wait(payload)
+        return str(output.get("output_key", output_key))
