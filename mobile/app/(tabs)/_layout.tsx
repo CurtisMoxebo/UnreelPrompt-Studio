@@ -7,7 +7,7 @@ import { colors } from "../../src/theme/tokens";
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
-  const bottomOffset = Math.max(insets.bottom, 14);
+  const bottomOffset = Math.max(insets.bottom + 14, 28);
 
   return (
     <Tabs
