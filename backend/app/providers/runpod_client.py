@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from typing import Any
 
@@ -10,6 +11,8 @@ import httpx
 
 from app.config import Settings
 from app.providers.base import ImageProvider, VideoProvider
+
+logger = logging.getLogger("unreel.runpod")
 
 
 class RunPodClient:
@@ -24,20 +27,34 @@ class RunPodClient:
 
     async def run_and_wait(self, payload: dict[str, Any]) -> dict[str, Any]:
         headers = {"Authorization": f"Bearer {self.api_key}"}
+        task_name = payload.get("task", "unknown")
+        t0 = time.monotonic()
+        logger.info("Submitting RunPod task=%s to endpoint=%s", task_name, self.endpoint_id)
         async with httpx.AsyncClient(timeout=60.0, headers=headers) as client:
             start = await client.post(f"{self.base_url}/run", json={"input": payload})
             start.raise_for_status()
             job_id = start.json()["id"]
+            logger.info("RunPod job submitted: runpod_job_id=%s task=%s", job_id, task_name)
 
+            last_state: str | None = None
             deadline = time.monotonic() + self.timeout
             while time.monotonic() < deadline:
                 status_resp = await client.get(f"{self.base_url}/status/{job_id}")
                 status_resp.raise_for_status()
                 data = status_resp.json()
                 state = data.get("status")
+                if state != last_state:
+                    logger.info(
+                        "RunPod job %s status -> %s (%.1fs elapsed)",
+                        job_id,
+                        state,
+                        time.monotonic() - t0,
+                    )
+                    last_state = state
                 if state == "COMPLETED":
                     return data.get("output", {})
                 if state in ("FAILED", "CANCELLED", "TIMED_OUT"):
+                    logger.error("RunPod job %s failed (%s): %s", job_id, state, data.get("error"))
                     raise RuntimeError(f"RunPod job {job_id} ended with {state}: {data.get('error')}")
                 await asyncio.sleep(self.poll_interval)
             raise TimeoutError(f"RunPod job {job_id} exceeded {self.timeout}s timeout")

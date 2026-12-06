@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import time
 import uuid
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
+
+logger = logging.getLogger("unreel.queue")
 
 
 @dataclass
@@ -32,6 +36,7 @@ class GenerationJob:
     video_id: str | None = None
     title: str | None = None
     download_url: str | None = None
+    logs: list[str] = field(default_factory=list)
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     steps: list[PipelineStep] = field(
         default_factory=lambda: [
@@ -43,6 +48,12 @@ class GenerationJob:
             PipelineStep(id="save", label="Ready to Save"),
         ]
     )
+
+    def add_log(self, message: str) -> None:
+        ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
+        entry = f"[{ts}] {message}"
+        self.logs.append(entry)
+        logger.info("[job=%s] %s", self.job_id[:8], message)
 
     def set_step(self, step_id: str, status: str) -> None:
         for step in self.steps:
@@ -63,6 +74,7 @@ class GenerationJob:
             "video_id": self.video_id,
             "title": self.title,
             "download_url": self.download_url,
+            "logs": list(self.logs),
             "steps": [{"id": s.id, "label": s.label, "status": s.status} for s in self.steps],
         }
 
@@ -125,6 +137,9 @@ class SingleUserQueueManager:
         pos = self.get_queue_position(job.job_id)
         if pos > 0:
             job.stage = f"Waiting in queue (position #{pos})"
+        job.add_log(
+            f"Enqueued {video_type} job (user={user_id[:8]}, ip={user_ip}, device={phone_model}, queue_pos={pos})"
+        )
         self._notify.set()
         self.start()
         return job
@@ -163,16 +178,21 @@ class SingleUserQueueManager:
             job_id = self._waiting.popleft()
             job = self._jobs[job_id]
             self._active_job_id = job_id
+            started = time.monotonic()
             job.status = "running"
             job.set_step("queue", "done")
             job.stage = "Starting generation pipeline"
             job.progress_percent = 5
+            job.add_log("Dequeued — starting generation pipeline")
             try:
                 await self._runner(job)
                 job.status = "completed"
                 job.progress_percent = 100
                 job.set_step("save", "done")
                 job.stage = "Video ready!"
+                job.add_log(
+                    f"Job COMPLETED in {time.monotonic() - started:.2f}s (video_id={job.video_id})"
+                )
             except Exception as exc:
                 job.status = "failed"
                 job.error = str(exc)
@@ -180,5 +200,7 @@ class SingleUserQueueManager:
                 for step in job.steps:
                     if step.status == "in_progress":
                         step.status = "failed"
+                job.add_log(f"Job FAILED after {time.monotonic() - started:.2f}s: {exc}")
+                logger.exception("[job=%s] Unhandled error in generation pipeline", job_id[:8])
             finally:
                 self._active_job_id = None

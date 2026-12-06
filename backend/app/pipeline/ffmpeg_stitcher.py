@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 import subprocess
 from pathlib import Path
 
 from app.providers.mock_providers import TINY_PNG
+
+logger = logging.getLogger("unreel.ffmpeg")
 
 
 class FFmpegStitcher:
@@ -32,7 +35,13 @@ class FFmpegStitcher:
             ]
             result = subprocess.run(cmd, capture_output=True)
             if result.returncode == 0 and output_image_path.exists() and output_image_path.stat().st_size > 0:
+                logger.info("Extracted last frame from %s -> %s", video_path.name, output_image_path.name)
                 return output_image_path
+            logger.warning(
+                "FFmpeg last-frame extraction failed (rc=%s): %s",
+                result.returncode,
+                result.stderr.decode("utf-8", errors="ignore")[-400:],
+            )
         # Fallback for mock placeholder clips in dev/test
         output_image_path.write_bytes(TINY_PNG)
         return output_image_path
@@ -70,7 +79,13 @@ class FFmpegStitcher:
             ]
             result = subprocess.run(cmd, capture_output=True)
             if result.returncode == 0 and output_path.exists() and output_path.stat().st_size > 0:
+                logger.info("FFmpeg stitched %d scenes -> %s", len(scene_paths), output_path.name)
                 return output_path
+            logger.warning(
+                "FFmpeg concat failed (rc=%s): %s",
+                result.returncode,
+                result.stderr.decode("utf-8", errors="ignore")[-400:],
+            )
 
         # Fallback for mock placeholder clips in dev/test
         with output_path.open("wb") as out_fh:

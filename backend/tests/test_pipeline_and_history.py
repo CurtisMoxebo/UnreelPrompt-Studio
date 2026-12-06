@@ -42,6 +42,9 @@ def test_custom_video_pipeline_db_record_and_r2_cleanup(client: TestClient) -> N
     assert final["progress_percent"] == 100
     assert final["video_id"] is not None
     assert final["download_url"] is not None
+    assert len(final["logs"]) >= 6
+    assert any("Plan ready" in line for line in final["logs"])
+    assert any("Stitched" in line for line in final["logs"])
 
     # Verify the video is downloadable
     dl = client.get(final["download_url"])

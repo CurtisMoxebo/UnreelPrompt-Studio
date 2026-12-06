@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import time
 
 from app.config import Settings
 from app.providers.base import ScriptPlan, ScriptProvider
@@ -11,6 +13,8 @@ from app.providers.script_prompt import (
     build_script_user_prompt,
     parse_script_plan,
 )
+
+logger = logging.getLogger("unreel.gemini")
 
 
 class GeminiScriptProvider(ScriptProvider):
@@ -52,5 +56,23 @@ class GeminiScriptProvider(ScriptProvider):
             )
             return resp.text or ""
 
+        logger.info(
+            "Calling Gemini model=%s (genre=%s, character_type=%s, length=%s-%ss, aspect=%s)",
+            self.model,
+            genre,
+            character_type,
+            min_length_seconds,
+            max_length_seconds,
+            aspect_ratio,
+        )
+        t0 = time.monotonic()
         raw = await asyncio.to_thread(_call)
-        return parse_script_plan(raw, min_length_seconds, max_length_seconds)
+        plan = parse_script_plan(raw, min_length_seconds, max_length_seconds)
+        logger.info(
+            "Gemini responded in %.2fs: title=%r, assets=%d, scenes=%d",
+            time.monotonic() - t0,
+            plan.title,
+            len(plan.assets),
+            len(plan.scenes),
+        )
+        return plan
