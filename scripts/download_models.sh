@@ -24,14 +24,15 @@ mkdir -p \
   "${MODELS_ROOT}/latent_upscale_models" \
   "${MODELS_ROOT}/checkpoints"
 
-pip install -q --upgrade huggingface_hub
+PYTHON_BIN="$(command -v python3.13 || command -v python3.12 || command -v python3.11 || command -v python3)"
+"${PYTHON_BIN}" -m pip install -q --upgrade huggingface_hub
 
 download_file() {
   local repo="$1"
   local remote_path="$2"
   local local_dir="$3"
   echo "==> Downloading ${repo}/${remote_path} ..."
-  python3 - "$repo" "$remote_path" "$local_dir" <<'PY'
+  "${PYTHON_BIN}" - "$repo" "$remote_path" "$local_dir" <<'PY'
 import os, sys
 from huggingface_hub import hf_hub_download
 
