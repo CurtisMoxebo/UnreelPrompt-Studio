@@ -18,20 +18,19 @@ Mobile app + Python FastAPI backend + RunPod Serverless GPU worker (LTX-2.5 + Fl
   - Cloudflare R2 temporary storage with immediate deletion once saved on the user's phone
 - **`mobile/`** — Expo React Native (TypeScript) app with 3 tabs (`Home`, `History`, `Settings`), Auth flow, Custom Video, Personalized Video, Live Pipeline Progress, and Video Preview Modal.
 
-## Quick Start (Local Development)
+## Quick Start
 
-### 1. Start MariaDB in Docker
-```powershell
-docker compose up -d
-```
-
-### 2. Configure & Run Backend
+### 1. Configure Secrets
 ```powershell
 Copy-Item backend\.env.example backend\.env
-# Edit backend\.env with your secrets (keep SCRIPT/IMAGE/VIDEO_PROVIDER=mock for free local testing)
-
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
+# Fill in your real GEMINI_API_KEY, RUNPOD_API_KEY, RUNPOD_ENDPOINT_ID, and Cloudflare R2 credentials
 ```
+
+### 2. Start Backend + MariaDB in Docker (includes FFmpeg)
+```powershell
+docker compose up --build -d
+```
+Verify it is healthy at `http://127.0.0.1:8000/health`.
 
 ### 3. Run Mobile App (Expo Go)
 ```powershell

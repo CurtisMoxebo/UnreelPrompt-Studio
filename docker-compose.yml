@@ -18,5 +18,21 @@ services:
       timeout: 5s
       retries: 5
 
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: unreelprompt-backend
+    restart: unless-stopped
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: mysql+pymysql://${MARIADB_USER:-unreel}:${MARIADB_PASSWORD:-unreel_dev_pass}@mariadb:3306/${MARIADB_DATABASE:-unreelprompt}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+
 volumes:
   mariadb_data:
