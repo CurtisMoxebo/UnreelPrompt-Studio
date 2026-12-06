@@ -50,7 +50,7 @@ export function FloatingTabBar({
                 navigateToTab(route.key);
               }
             }}
-            style={[styles.tabButton, isFocused && styles.tabButtonActive]}
+            style={styles.tabButton}
           >
             {options.tabBarIcon?.({ focused: isFocused, color, size: 24 })}
           </Pressable>
@@ -93,8 +93,5 @@ const styles = StyleSheet.create({
     borderRadius: 21,
     alignItems: "center",
     justifyContent: "center",
-  },
-  tabButtonActive: {
-    backgroundColor: colors.primarySoft,
   },
 });
