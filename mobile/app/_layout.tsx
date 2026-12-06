@@ -10,15 +10,16 @@ function RootGate() {
   const segments = useSegments();
   const router = useRouter();
 
+  const inAuthGroup = segments[0] === "(auth)";
+
   useEffect(() => {
     if (loading) return;
-    const inAuthGroup = segments[0] === "(auth)";
     if (!user && !inAuthGroup) {
       router.replace("/(auth)/login");
     } else if (user && inAuthGroup) {
       router.replace("/(tabs)");
     }
-  }, [user, loading, segments, router]);
+  }, [user, loading, inAuthGroup, router]);
 
   if (loading) {
     return (
@@ -30,14 +31,16 @@ function RootGate() {
 
   return (
     <Stack
+      initialRouteName={user ? "(tabs)" : "(auth)"}
       screenOptions={{
         headerStyle: { backgroundColor: colors.bg },
         headerTintColor: colors.text,
         contentStyle: { backgroundColor: colors.bg },
+        animation: "fade",
       }}
     >
-      <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="generate/custom" options={{ title: "Custom Video" }} />
       <Stack.Screen name="generate/personalized" options={{ title: "Personalized Video" }} />
       <Stack.Screen name="generate/progress" options={{ title: "Generation Pipeline", headerBackVisible: false }} />
