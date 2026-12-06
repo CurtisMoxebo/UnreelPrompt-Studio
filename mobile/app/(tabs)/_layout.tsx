@@ -71,8 +71,9 @@ export default function TabsLayout() {
 const styles = StyleSheet.create({
   floatingBar: {
     position: "absolute",
-    left: 20,
-    right: 20,
+    left: 0,
+    right: 0,
+    marginHorizontal: 36,
     height: 64,
     borderRadius: 32,
     backgroundColor: colors.surface,
