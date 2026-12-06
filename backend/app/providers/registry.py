@@ -14,7 +14,6 @@ from app.providers.mock_providers import (
 )
 from app.providers.runpod_client import RunPodImageProvider, RunPodVideoProvider
 from app.providers.script_gemini import GeminiScriptProvider
-from app.providers.script_groq import GroqScriptProvider
 from app.storage.r2 import StorageProvider
 
 ScriptFactory = Callable[[Settings], ScriptProvider]
@@ -23,7 +22,6 @@ VideoFactory = Callable[[Settings, StorageProvider], VideoProvider]
 
 SCRIPT_PROVIDERS: dict[str, ScriptFactory] = {
     "gemini": lambda s: GeminiScriptProvider(s),
-    "groq": lambda s: GroqScriptProvider(s),
     "mock": lambda s: MockScriptProvider(),
 }
 

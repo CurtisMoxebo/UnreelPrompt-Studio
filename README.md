@@ -11,7 +11,7 @@ Mobile app + Python FastAPI backend + RunPod Serverless GPU worker (LTX-2.5 + Fl
 - **`backend/`** — Python FastAPI API with:
   - MariaDB (via `docker-compose.yml`) for user accounts and generated video metadata
   - JWT Authentication (`/auth/register`, `/auth/login`, `/auth/me`)
-  - Pluggable AI providers (`SCRIPT_PROVIDER=gemini|groq|mock`, `IMAGE_PROVIDER=runpod|mock`, `VIDEO_PROVIDER=runpod|mock`)
+  - Pluggable AI providers (`SCRIPT_PROVIDER=gemini`, `IMAGE_PROVIDER=runpod`, `VIDEO_PROVIDER=runpod`)
   - Pluggable video generation strategies (`custom_video`, `personalized_video`, easily extensible)
   - Single-active-user FIFO queue with live queue position & percentage pipeline progress
   - FFmpeg last-frame extraction & multi-scene stitching

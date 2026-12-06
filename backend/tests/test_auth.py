@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import jwt
 from fastapi.testclient import TestClient
+
+from app.config import get_settings
 
 
 def test_register_login_and_me(client: TestClient) -> None:
@@ -15,6 +18,15 @@ def test_register_login_and_me(client: TestClient) -> None:
     assert data["user"]["email"] == "curtis@example.com"
     assert data["user"]["username"] == "curtis"
     assert data["access_token"]
+
+    # JWT token must never expire (no 'exp' claim)
+    decoded = jwt.decode(
+        data["access_token"],
+        get_settings().secret_key,
+        algorithms=[get_settings().jwt_algorithm],
+        options={"verify_exp": False},
+    )
+    assert "exp" not in decoded
 
     # Duplicate email fails
     dup = client.post(

@@ -18,21 +18,18 @@ class Settings(BaseSettings):
     app_env: str = "development"
     secret_key: str = "dev-insecure-secret-key-change-in-production"
     jwt_algorithm: str = "HS256"
-    jwt_expire_minutes: int = 60 * 24 * 7  # 7 days
 
     database_url: str = "mysql+pymysql://unreel:unreel_dev_pass@127.0.0.1:3306/unreelprompt"
 
-    # Pluggable provider selection
-    script_provider: str = "mock"  # gemini | groq | mock
-    image_provider: str = "mock"  # runpod | mock
-    video_provider: str = "mock"  # runpod | mock
-    storage_provider: str = "local"  # r2 | local
+    # Pluggable provider selection (real providers by default)
+    script_provider: str = "gemini"
+    image_provider: str = "runpod"
+    video_provider: str = "runpod"
+    storage_provider: str = "r2"
 
-    # Script LLM keys
+    # Gemini API (external script LLM)
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
-    groq_api_key: str = ""
-    groq_model: str = "llama-3.3-70b-versatile"
 
     # RunPod Serverless
     runpod_api_key: str = ""

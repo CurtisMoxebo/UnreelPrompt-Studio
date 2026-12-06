@@ -29,19 +29,22 @@ def create_app(
     providers: ProviderBundle | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
-    storage_impl = storage or create_storage_provider(cfg)
-    providers_impl = providers or build_providers(cfg, storage_impl)
-    orchestrator = VideoPipelineOrchestrator(
-        providers=providers_impl,
-        storage=storage_impl,
-        session_factory=get_session_factory,
-        stitcher=FFmpegStitcher(ffmpeg_bin=cfg.ffmpeg_bin),
-    )
-    queue_manager = SingleUserQueueManager(runner=orchestrator.run_job)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         init_db(cfg.database_url)
+        storage_impl = storage or create_storage_provider(cfg)
+        providers_impl = providers or build_providers(cfg, storage_impl)
+        orchestrator = VideoPipelineOrchestrator(
+            providers=providers_impl,
+            storage=storage_impl,
+            session_factory=get_session_factory,
+            stitcher=FFmpegStitcher(ffmpeg_bin=cfg.ffmpeg_bin),
+        )
+        queue_manager = SingleUserQueueManager(runner=orchestrator.run_job)
+        app.state.storage = storage_impl
+        app.state.providers = providers_impl
+        app.state.queue_manager = queue_manager
         queue_manager.start()
         try:
             yield
@@ -50,9 +53,6 @@ def create_app(
 
     app = FastAPI(title="UnreelPrompt Studio API", version="0.1.0", lifespan=lifespan)
     app.state.settings = cfg
-    app.state.storage = storage_impl
-    app.state.providers = providers_impl
-    app.state.queue_manager = queue_manager
 
     app.add_middleware(
         CORSMiddleware,
@@ -71,13 +71,15 @@ def create_app(
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    if isinstance(storage_impl, LocalStorageProvider):
-        @app.get("/media/{object_key:path}")
-        def serve_local_media(object_key: str) -> FileResponse:
-            path = (Path(storage_impl.root) / object_key).resolve()
-            if not str(path).startswith(str(storage_impl.root.resolve())) or not path.exists():
-                raise HTTPException(status_code=404, detail="Media not found")
-            return FileResponse(path)
+    @app.get("/media/{object_key:path}")
+    def serve_local_media(object_key: str) -> FileResponse:
+        storage_impl = getattr(app.state, "storage", None)
+        if not isinstance(storage_impl, LocalStorageProvider):
+            raise HTTPException(status_code=404, detail="Media endpoint disabled")
+        path = (Path(storage_impl.root) / object_key).resolve()
+        if not str(path).startswith(str(storage_impl.root.resolve())) or not path.exists():
+            raise HTTPException(status_code=404, detail="Media not found")
+        return FileResponse(path)
 
     return app
 
