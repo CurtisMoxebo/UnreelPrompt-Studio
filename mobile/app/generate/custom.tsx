@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, ScrollView, StyleSheet } from "react-native";
 import * as Device from "expo-device";
 import { useRouter } from "expo-router";
 import { api } from "../../src/api/client";
 import { AspectRatioSelector } from "../../src/components/AspectRatioSelector";
 import { DropdownSelector } from "../../src/components/DropdownSelector";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
-import { colors, radii, spacing } from "../../src/theme/tokens";
+import { VideoLengthSelector } from "../../src/components/VideoLengthSelector";
+import { colors, spacing } from "../../src/theme/tokens";
 import type { AspectRatio, CatalogItem, CharacterType } from "../../src/types";
 import { validateCustomVideoBounds } from "../../src/utils/validation";
 
@@ -36,8 +37,8 @@ export default function CustomVideoScreen() {
 
   const [characterType, setCharacterType] = useState<CharacterType>("real_human");
   const [genre, setGenre] = useState<string>("comedy");
-  const [minLength, setMinLength] = useState<string>("15");
-  const [maxLength, setMaxLength] = useState<string>("30");
+  const [minLength, setMinLength] = useState<number>(15);
+  const [maxLength, setMaxLength] = useState<number>(30);
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("9:16");
   const [submitting, setSubmitting] = useState(false);
 
@@ -52,9 +53,7 @@ export default function CustomVideoScreen() {
   }, []);
 
   const handleGenerate = async () => {
-    const minNum = Number(minLength);
-    const maxNum = Number(maxLength);
-    const err = validateCustomVideoBounds(minNum, maxNum);
+    const err = validateCustomVideoBounds(minLength, maxLength);
     if (err) {
       Alert.alert("Check video length", err);
       return;
@@ -65,8 +64,8 @@ export default function CustomVideoScreen() {
       const job = await api.startCustomVideo({
         character_type: characterType,
         genre,
-        min_length_seconds: minNum,
-        max_length_seconds: maxNum,
+        min_length_seconds: minLength,
+        max_length_seconds: maxLength,
         aspect_ratio: aspectRatio,
         phone_model: Device.modelName || `${Device.brand || "Mobile"} Device`,
       });
@@ -94,30 +93,14 @@ export default function CustomVideoScreen() {
         onChange={setGenre}
       />
 
-      <View style={styles.lengthSection}>
-        <Text style={styles.label}>Video Length (seconds)</Text>
-        <Text style={styles.hint}>Default: 15s – 30s (split into scenes of ≤ 10s each)</Text>
-        <View style={styles.row}>
-          <View style={styles.half}>
-            <Text style={styles.subLabel}>Minimum (s)</Text>
-            <TextInput
-              style={styles.input}
-              keyboardType="number-pad"
-              value={minLength}
-              onChangeText={setMinLength}
-            />
-          </View>
-          <View style={styles.half}>
-            <Text style={styles.subLabel}>Maximum (s)</Text>
-            <TextInput
-              style={styles.input}
-              keyboardType="number-pad"
-              value={maxLength}
-              onChangeText={setMaxLength}
-            />
-          </View>
-        </View>
-      </View>
+      <VideoLengthSelector
+        minSeconds={minLength}
+        maxSeconds={maxLength}
+        onChange={(min, max) => {
+          setMinLength(min);
+          setMaxLength(max);
+        }}
+      />
 
       <AspectRatioSelector
         selected={aspectRatio}
@@ -136,20 +119,4 @@ export default function CustomVideoScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: 48 },
-  lengthSection: { gap: spacing.xs },
-  label: { color: colors.text, fontSize: 15, fontWeight: "700" },
-  hint: { color: colors.textMuted, fontSize: 12 },
-  row: { flexDirection: "row", gap: spacing.md, marginTop: 4 },
-  half: { flex: 1, gap: 4 },
-  subLabel: { color: colors.textMuted, fontSize: 12 },
-  input: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: radii.md,
-    color: colors.text,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 11,
-    fontSize: 16,
-  },
 });
