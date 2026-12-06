@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { Alert, ScrollView, StyleSheet } from "react-native";
+import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import * as Device from "expo-device";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../../src/api/client";
 import { AspectRatioSelector } from "../../src/components/AspectRatioSelector";
 import { DropdownSelector } from "../../src/components/DropdownSelector";
@@ -32,6 +33,7 @@ const FALLBACK_GENRES: CatalogItem[] = [
 
 export default function CustomVideoScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [characterTypes, setCharacterTypes] = useState(FALLBACK_CHARACTERS);
   const [genres, setGenres] = useState(FALLBACK_GENRES);
 
@@ -78,45 +80,62 @@ export default function CustomVideoScreen() {
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <DropdownSelector
-        label="Character Type"
-        options={characterTypes}
-        selected={characterType}
-        onChange={(v) => setCharacterType(v as CharacterType)}
-      />
+    <View style={styles.root}>
+      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+        <DropdownSelector
+          label="Character Type"
+          options={characterTypes}
+          selected={characterType}
+          onChange={(v) => setCharacterType(v as CharacterType)}
+        />
 
-      <DropdownSelector
-        label="Video Type / Genre"
-        options={genres}
-        selected={genre}
-        onChange={setGenre}
-      />
+        <DropdownSelector
+          label="Video Type / Genre"
+          options={genres}
+          selected={genre}
+          onChange={setGenre}
+        />
 
-      <VideoLengthSelector
-        minSeconds={minLength}
-        maxSeconds={maxLength}
-        onChange={(min, max) => {
-          setMinLength(min);
-          setMaxLength(max);
-        }}
-      />
+        <VideoLengthSelector
+          minSeconds={minLength}
+          maxSeconds={maxLength}
+          onChange={(min, max) => {
+            setMinLength(min);
+            setMaxLength(max);
+          }}
+        />
 
-      <AspectRatioSelector
-        selected={aspectRatio}
-        onChange={setAspectRatio}
-      />
+        <AspectRatioSelector
+          selected={aspectRatio}
+          onChange={setAspectRatio}
+        />
+      </ScrollView>
 
-      <PrimaryButton
-        label="Generate Custom Video"
-        onPress={handleGenerate}
-        loading={submitting}
-      />
-    </ScrollView>
+      <View
+        style={[
+          styles.footer,
+          { paddingBottom: Math.max(insets.bottom, spacing.md) },
+        ]}
+      >
+        <PrimaryButton
+          label="Generate Video"
+          onPress={handleGenerate}
+          loading={submitting}
+        />
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: 48 },
+  root: { flex: 1, backgroundColor: colors.bg },
+  screen: { flex: 1 },
+  content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: 24 },
+  footer: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+    backgroundColor: colors.bg,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
 });

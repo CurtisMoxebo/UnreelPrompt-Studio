@@ -12,6 +12,7 @@ import {
 import * as Device from "expo-device";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../../src/api/client";
 import { AspectRatioSelector } from "../../src/components/AspectRatioSelector";
@@ -27,6 +28,7 @@ import { MAX_SCENE_SECONDS, validatePersonalizedInput } from "../../src/utils/va
 
 export default function PersonalizedVideoScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [title, setTitle] = useState("My Personalized Video");
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("9:16");
   const [resources, setResources] = useState<PersonalizedResourceInput[]>([]);
@@ -155,7 +157,8 @@ export default function PersonalizedVideoScreen() {
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <View style={styles.root}>
+      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View style={styles.field}>
         <Text style={styles.label}>Video Title</Text>
         <TextInput
@@ -283,19 +286,35 @@ export default function PersonalizedVideoScreen() {
           ) : null}
         </View>
       ))}
+      </ScrollView>
 
-      <PrimaryButton
-        label="Generate Personalized Video"
-        onPress={handleGenerate}
-        loading={submitting}
-      />
-    </ScrollView>
+      <View
+        style={[
+          styles.footer,
+          { paddingBottom: Math.max(insets.bottom, spacing.md) },
+        ]}
+      >
+        <PrimaryButton
+          label="Generate Video"
+          onPress={handleGenerate}
+          loading={submitting}
+        />
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: 48 },
+  root: { flex: 1, backgroundColor: colors.bg },
+  screen: { flex: 1 },
+  content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: 24 },
+  footer: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+    backgroundColor: colors.bg,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
   field: { gap: spacing.xs },
   card: {
     backgroundColor: colors.surface,
