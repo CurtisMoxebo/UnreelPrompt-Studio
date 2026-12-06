@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from typing import Any
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
@@ -34,6 +34,23 @@ def init_db(database_url: str | None = None) -> None:
     from app.db import models  # noqa: F401
 
     Base.metadata.create_all(bind=_engine)
+    _ensure_video_record_columns(_engine)
+
+
+def _ensure_video_record_columns(engine) -> None:
+    """Safely add new columns to existing video_records tables without dropping data."""
+    inspector = inspect(engine)
+    if "video_records" not in inspector.get_table_names():
+        return
+    existing = {col["name"] for col in inspector.get_columns("video_records")}
+    additions = [
+        ("gpu_execution_seconds", "FLOAT NOT NULL DEFAULT 0.0"),
+        ("estimated_cost_usd", "FLOAT NOT NULL DEFAULT 0.0"),
+    ]
+    with engine.begin() as conn:
+        for col_name, col_def in additions:
+            if col_name not in existing:
+                conn.execute(text(f"ALTER TABLE video_records ADD COLUMN {col_name} {col_def}"))
 
 
 def get_session_factory() -> sessionmaker[Session]:

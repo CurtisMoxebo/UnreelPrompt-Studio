@@ -89,6 +89,7 @@ class MockImageProvider(ImageProvider):
         if self.delay_seconds > 0:
             await asyncio.sleep(self.delay_seconds)
         self.storage.upload_bytes(TINY_PNG, output_key, content_type="image/png")
+        self.last_execution_seconds = 1.5
         return output_key
 
 
@@ -110,4 +111,5 @@ class MockVideoProvider(VideoProvider):
         if self.delay_seconds > 0:
             await asyncio.sleep(self.delay_seconds)
         self.storage.upload_bytes(TINY_MP4, output_key, content_type="video/mp4")
+        self.last_execution_seconds = 5.0
         return output_key

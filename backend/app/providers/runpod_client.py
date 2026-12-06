@@ -25,7 +25,7 @@ class RunPodClient:
         self.timeout = settings.runpod_timeout_seconds
         self.base_url = f"https://api.runpod.ai/v2/{self.endpoint_id}"
 
-    async def run_and_wait(self, payload: dict[str, Any]) -> dict[str, Any]:
+    async def run_and_wait(self, payload: dict[str, Any]) -> tuple[dict[str, Any], float]:
         headers = {"Authorization": f"Bearer {self.api_key}"}
         task_name = payload.get("task", "unknown")
         t0 = time.monotonic()
@@ -52,7 +52,18 @@ class RunPodClient:
                     )
                     last_state = state
                 if state == "COMPLETED":
-                    return data.get("output", {})
+                    exec_ms = data.get("executionTime")
+                    exec_sec = (
+                        float(exec_ms) / 1000.0
+                        if exec_ms is not None
+                        else round(time.monotonic() - t0, 2)
+                    )
+                    logger.info(
+                        "RunPod job %s completed: executionTime=%.2fs",
+                        job_id,
+                        exec_sec,
+                    )
+                    return data.get("output", {}), exec_sec
                 if state in ("FAILED", "CANCELLED", "TIMED_OUT"):
                     logger.error("RunPod job %s failed (%s): %s", job_id, state, data.get("error"))
                     raise RuntimeError(f"RunPod job {job_id} ended with {state}: {data.get('error')}")
@@ -63,6 +74,7 @@ class RunPodClient:
 class RunPodImageProvider(ImageProvider):
     def __init__(self, settings: Settings) -> None:
         self._client = RunPodClient(settings)
+        self.last_execution_seconds = 0.0
 
     async def generate_image(
         self,
@@ -72,7 +84,7 @@ class RunPodImageProvider(ImageProvider):
         output_key: str,
         seed: int = 42,
     ) -> str:
-        output = await self._client.run_and_wait(
+        output, exec_sec = await self._client.run_and_wait(
             {
                 "task": "generate_image",
                 "prompt": prompt,
@@ -81,12 +93,14 @@ class RunPodImageProvider(ImageProvider):
                 "seed": seed,
             }
         )
+        self.last_execution_seconds = exec_sec
         return str(output.get("output_key", output_key))
 
 
 class RunPodVideoProvider(VideoProvider):
     def __init__(self, settings: Settings) -> None:
         self._client = RunPodClient(settings)
+        self.last_execution_seconds = 0.0
 
     async def generate_scene(
         self,
@@ -108,5 +122,6 @@ class RunPodVideoProvider(VideoProvider):
         }
         if reference_image_key:
             payload["reference_image_key"] = reference_image_key
-        output = await self._client.run_and_wait(payload)
+        output, exec_sec = await self._client.run_and_wait(payload)
+        self.last_execution_seconds = exec_sec
         return str(output.get("output_key", output_key))

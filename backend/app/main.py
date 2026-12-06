@@ -47,6 +47,7 @@ def create_app(
             storage=storage_impl,
             session_factory=get_session_factory,
             stitcher=FFmpegStitcher(ffmpeg_bin=cfg.ffmpeg_bin),
+            gpu_cost_per_second=cfg.runpod_gpu_cost_per_second,
         )
         queue_manager = SingleUserQueueManager(runner=orchestrator.run_job)
         app.state.storage = storage_impl

@@ -25,11 +25,13 @@ class VideoPipelineOrchestrator:
         storage: StorageProvider,
         session_factory: Callable[[], sessionmaker[Session]],
         stitcher: FFmpegStitcher | None = None,
+        gpu_cost_per_second: float = 0.000525,
     ) -> None:
         self.providers = providers
         self.storage = storage
         self._get_session_factory = session_factory
         self.stitcher = stitcher or FFmpegStitcher()
+        self.gpu_cost_per_second = gpu_cost_per_second
 
     async def run_job(self, job: GenerationJob) -> None:
         started_at = time.monotonic()
@@ -63,6 +65,7 @@ class VideoPipelineOrchestrator:
 
         temp_keys_to_cleanup: list[str] = []
         asset_keys: dict[str, str] = dict(plan.preexisting_assets)
+        total_gpu_seconds = 0.0
 
         # 2. Generate reference images (characters, locations, prompt resources)
         job.set_step("assets", "in_progress")
@@ -78,11 +81,13 @@ class VideoPipelineOrchestrator:
                 output_key=key,
                 seed=100 + idx,
             )
+            img_gpu_sec = float(getattr(self.providers.image, "last_execution_seconds", 0.0))
+            total_gpu_seconds += img_gpu_sec
             asset_keys[asset.asset_id] = generated_key
             temp_keys_to_cleanup.append(generated_key)
             job.add_log(
                 f"Generated asset '{asset.asset_id}' ({asset.kind}) -> {generated_key} "
-                f"in {time.monotonic() - t_img:.2f}s"
+                f"in {time.monotonic() - t_img:.2f}s (gpu={img_gpu_sec:.2f}s)"
             )
         job.set_step("assets", "done")
         job.progress_percent = 35
@@ -126,10 +131,12 @@ class VideoPipelineOrchestrator:
                     reference_image_key=ref_key,
                     seed=200 + idx,
                 )
+                scene_gpu_sec = float(getattr(self.providers.video, "last_execution_seconds", 0.0))
+                total_gpu_seconds += scene_gpu_sec
                 temp_keys_to_cleanup.append(out_key)
                 job.add_log(
                     f"Scene {idx + 1}/{total_scenes} generated -> {out_key} "
-                    f"in {time.monotonic() - t_scene:.2f}s"
+                    f"in {time.monotonic() - t_scene:.2f}s (gpu={scene_gpu_sec:.2f}s)"
                 )
 
                 local_scene = self.storage.download_file(out_key, tmp_root / f"scene_{idx:02d}.mp4")
@@ -174,6 +181,10 @@ class VideoPipelineOrchestrator:
         await report("Saving generation metadata", 96)
         elapsed = round(time.monotonic() - started_at, 2)
         total_length = round(sum(s.duration_seconds for s in plan.scenes), 2)
+        gpu_exec_rounded = round(total_gpu_seconds, 2)
+        estimated_cost = round(gpu_exec_rounded * self.gpu_cost_per_second, 4)
+        job.gpu_execution_seconds = gpu_exec_rounded
+        job.estimated_cost_usd = estimated_cost
 
         with self._get_session_factory()() as db:
             record = VideoRecord(
@@ -183,6 +194,8 @@ class VideoPipelineOrchestrator:
                 aspect_ratio=plan.aspect_ratio,
                 length_seconds=total_length,
                 generation_time_seconds=elapsed,
+                gpu_execution_seconds=gpu_exec_rounded,
+                estimated_cost_usd=estimated_cost,
                 user_ip=job.user_ip,
                 phone_model=job.phone_model,
                 r2_object_key=final_key,
@@ -195,5 +208,6 @@ class VideoPipelineOrchestrator:
 
         job.download_url = self.storage.presigned_download_url(final_key, expires_in=3600)
         job.add_log(
-            f"Saved VideoRecord id={job.video_id} (length={total_length}s, elapsed={elapsed}s)"
+            f"Saved VideoRecord id={job.video_id} (length={total_length}s, "
+            f"wall={elapsed}s, gpu={gpu_exec_rounded}s, est_cost=${estimated_cost:.4f} USD)"
         )

@@ -42,6 +42,8 @@ def test_custom_video_pipeline_db_record_and_r2_cleanup(client: TestClient) -> N
     assert final["progress_percent"] == 100
     assert final["video_id"] is not None
     assert final["download_url"] is not None
+    assert final["gpu_execution_seconds"] > 0
+    assert final["estimated_cost_usd"] > 0
     assert len(final["logs"]) >= 6
     assert any("Plan ready" in line for line in final["logs"])
     assert any("Stitched" in line for line in final["logs"])
@@ -62,6 +64,8 @@ def test_custom_video_pipeline_db_record_and_r2_cleanup(client: TestClient) -> N
     assert rec["phone_model"] == "iPhone 16 Pro"
     assert rec["length_seconds"] > 0
     assert rec["generation_time_seconds"] >= 0
+    assert rec["gpu_execution_seconds"] == final["gpu_execution_seconds"]
+    assert rec["estimated_cost_usd"] == final["estimated_cost_usd"]
     assert rec["r2_deleted"] is False
 
     # Update title

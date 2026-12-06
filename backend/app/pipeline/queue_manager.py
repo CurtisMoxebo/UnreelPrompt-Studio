@@ -36,6 +36,8 @@ class GenerationJob:
     video_id: str | None = None
     title: str | None = None
     download_url: str | None = None
+    gpu_execution_seconds: float = 0.0
+    estimated_cost_usd: float = 0.0
     logs: list[str] = field(default_factory=list)
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     steps: list[PipelineStep] = field(
@@ -74,6 +76,8 @@ class GenerationJob:
             "video_id": self.video_id,
             "title": self.title,
             "download_url": self.download_url,
+            "gpu_execution_seconds": self.gpu_execution_seconds,
+            "estimated_cost_usd": self.estimated_cost_usd,
             "logs": list(self.logs),
             "steps": [{"id": s.id, "label": s.label, "status": s.status} for s in self.steps],
         }

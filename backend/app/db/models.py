@@ -39,6 +39,8 @@ class VideoRecord(Base):
     aspect_ratio: Mapped[str] = mapped_column(String(16), nullable=False, default="9:16")
     length_seconds: Mapped[float] = mapped_column(Float, nullable=False)
     generation_time_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+    gpu_execution_seconds: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     user_ip: Mapped[str] = mapped_column(String(64), nullable=False)
     phone_model: Mapped[str] = mapped_column(String(128), nullable=False)
     r2_object_key: Mapped[str | None] = mapped_column(String(512), nullable=True)

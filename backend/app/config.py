@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     runpod_endpoint_id: str = ""
     runpod_poll_interval_seconds: float = 3.0
     runpod_timeout_seconds: float = 600.0
+    runpod_gpu_cost_per_second: float = 0.000525  # ~$1.89/hr (48GB Pro upper bound)
 
     # Cloudflare R2 / S3
     s3_endpoint: str = ""

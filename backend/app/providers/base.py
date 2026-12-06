@@ -44,6 +44,8 @@ class ScriptProvider(ABC):
 
 
 class ImageProvider(ABC):
+    last_execution_seconds: float = 0.0
+
     @abstractmethod
     async def generate_image(
         self,
@@ -57,6 +59,8 @@ class ImageProvider(ABC):
 
 
 class VideoProvider(ABC):
+    last_execution_seconds: float = 0.0
+
     @abstractmethod
     async def generate_scene(
         self,

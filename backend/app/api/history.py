@@ -23,6 +23,8 @@ class VideoRecordResponse(BaseModel):
     aspect_ratio: str
     length_seconds: float
     generation_time_seconds: float
+    gpu_execution_seconds: float
+    estimated_cost_usd: float
     user_ip: str
     phone_model: str
     r2_deleted: bool
@@ -46,6 +48,8 @@ def _to_response(record: VideoRecord, storage) -> VideoRecordResponse:
         aspect_ratio=record.aspect_ratio,
         length_seconds=record.length_seconds,
         generation_time_seconds=record.generation_time_seconds,
+        gpu_execution_seconds=record.gpu_execution_seconds,
+        estimated_cost_usd=record.estimated_cost_usd,
         user_ip=record.user_ip,
         phone_model=record.phone_model,
         r2_deleted=record.r2_deleted,
