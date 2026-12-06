@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../../src/api/client";
 import { PipelineTracker } from "../../src/components/PipelineTracker";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
@@ -11,6 +12,7 @@ import type { JobStatus } from "../../src/types";
 export default function GenerationProgressScreen() {
   const { jobId } = useLocalSearchParams<{ jobId: string }>();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [job, setJob] = useState<JobStatus | null>(null);
   const [savedLocally, setSavedLocally] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
@@ -67,53 +69,67 @@ export default function GenerationProgressScreen() {
   }, [jobId, job?.status]);
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>{job?.title || "Creating Your AI Video"}</Text>
+    <View style={styles.root}>
+      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+        <Text style={styles.title}>{job?.title || "Creating Your AI Video"}</Text>
 
-      {job ? (
-        <PipelineTracker
-          steps={job.steps}
-          progressPercent={job.progress_percent}
-          stage={job.stage}
-          queuePosition={job.queue_position}
-        />
-      ) : (
-        <Text style={styles.muted}>Connecting to generation pipeline...</Text>
-      )}
+        {job ? (
+          <PipelineTracker
+            steps={job.steps}
+            progressPercent={job.progress_percent}
+            stage={job.stage}
+            queuePosition={job.queue_position}
+          />
+        ) : (
+          <Text style={styles.muted}>Connecting to generation pipeline...</Text>
+        )}
 
-      {saveMessage ? (
-        <View style={styles.banner}>
-          <Text style={styles.bannerText}>{saveMessage}</Text>
-        </View>
-      ) : null}
+        {saveMessage ? (
+          <View style={styles.banner}>
+            <Text style={styles.bannerText}>{saveMessage}</Text>
+          </View>
+        ) : null}
 
-      {job?.status === "failed" ? (
-        <View style={styles.actions}>
+        {job?.status === "failed" ? (
           <Text style={styles.error}>{job.error || "Generation failed."}</Text>
-          <PrimaryButton label="Back to Home" onPress={() => router.replace("/(tabs)")} />
-        </View>
-      ) : null}
+        ) : null}
+      </ScrollView>
 
-      {job?.status === "completed" ? (
-        <View style={styles.actions}>
-          <PrimaryButton
-            label={savedLocally ? "Open in History" : "Go to History"}
-            onPress={() => router.replace("/(tabs)/history")}
-          />
-          <PrimaryButton
-            label="Create Another"
-            variant="secondary"
-            onPress={() => router.replace("/(tabs)")}
-          />
+      {job?.status === "failed" || job?.status === "completed" ? (
+        <View
+          style={[
+            styles.footer,
+            { paddingBottom: Math.max(insets.bottom + 14, 28) },
+          ]}
+        >
+          {job.status === "failed" ? (
+            <PrimaryButton
+              label="Back to Home"
+              onPress={() => router.replace("/(tabs)")}
+            />
+          ) : (
+            <View style={styles.actions}>
+              <PrimaryButton
+                label={savedLocally ? "Open in History" : "Go to History"}
+                onPress={() => router.replace("/(tabs)/history")}
+              />
+              <PrimaryButton
+                label="Create Another"
+                variant="secondary"
+                onPress={() => router.replace("/(tabs)")}
+              />
+            </View>
+          )}
         </View>
       ) : null}
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: spacing.lg, gap: spacing.lg },
+  root: { flex: 1, backgroundColor: colors.bg },
+  screen: { flex: 1 },
+  content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: 24 },
   title: { color: colors.text, fontSize: 22, fontWeight: "800" },
   muted: { color: colors.textMuted, fontSize: 14 },
   banner: {
@@ -125,5 +141,10 @@ const styles = StyleSheet.create({
   },
   bannerText: { color: colors.success, fontWeight: "600", fontSize: 14 },
   error: { color: colors.danger, fontSize: 14 },
+  footer: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+    backgroundColor: colors.bg,
+  },
   actions: { gap: spacing.sm },
 });
