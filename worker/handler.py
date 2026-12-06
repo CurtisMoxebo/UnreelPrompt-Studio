@@ -61,7 +61,7 @@ def handle_generate_video(
             steps=int(payload.get("steps", 8)),
             reference_image_name=ref_image_name,
         )
-        outputs = comfy.execute_workflow(workflow, timeout_seconds=180)
+        outputs = comfy.execute_workflow(workflow, timeout_seconds=540)
         if not outputs:
             raise RuntimeError("LTX-2.5 workflow produced no output video")
         output_key = payload["output_key"]
