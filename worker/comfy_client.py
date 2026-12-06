@@ -81,44 +81,50 @@ class ComfyClient:
 
     def execute_workflow(self, workflow: dict[str, Any], timeout_seconds: int = 540) -> list[Path]:
         client_id = str(uuid.uuid4())
-        ws_url = f"ws://{self.host}:{self.port}/ws?clientId={client_id}"
-        ws = websocket.create_connection(ws_url, timeout=timeout_seconds)
-        try:
-            resp = requests.post(
-                f"{self.base_url}/prompt",
-                json={"prompt": workflow, "client_id": client_id},
-                timeout=30,
+        resp = requests.post(
+            f"{self.base_url}/prompt",
+            json={"prompt": workflow, "client_id": client_id},
+            timeout=30,
+        )
+        if resp.status_code >= 400:
+            raise RuntimeError(
+                f"ComfyUI rejected workflow (HTTP {resp.status_code}): {resp.text}"
             )
-            if resp.status_code >= 400:
-                raise RuntimeError(
-                    f"ComfyUI rejected workflow (HTTP {resp.status_code}): {resp.text}"
+        prompt_id = resp.json()["prompt_id"]
+
+        deadline = time.monotonic() + timeout_seconds
+        entry: dict[str, Any] | None = None
+        while time.monotonic() < deadline:
+            if self._proc is not None and self._proc.poll() is not None:
+                log_path = Path("/tmp/comfyui.log")
+                tail = (
+                    log_path.read_text(encoding="utf-8", errors="ignore")[-2000:]
+                    if log_path.exists()
+                    else ""
                 )
-            prompt_id = resp.json()["prompt_id"]
-
-            while True:
-                raw = ws.recv()
-                if isinstance(raw, bytes):
-                    continue
-                msg = json.loads(raw)
-                msg_type = msg.get("type")
-                data = msg.get("data", {})
-                if msg_type == "execution_error" and data.get("prompt_id") == prompt_id:
-                    raise RuntimeError(f"ComfyUI execution error: {data}")
-                if (
-                    msg_type == "executing"
-                    and data.get("node") is None
-                    and data.get("prompt_id") == prompt_id
-                ):
+                raise RuntimeError(
+                    f"ComfyUI crashed during execution (code {self._proc.returncode}):\n{tail}"
+                )
+            hist_resp = requests.get(f"{self.base_url}/history/{prompt_id}", timeout=30)
+            if hist_resp.status_code == 200:
+                history = hist_resp.json()
+                if prompt_id in history:
+                    entry = history[prompt_id]
                     break
-        finally:
-            ws.close()
+            time.sleep(1.0)
 
-        history = requests.get(f"{self.base_url}/history/{prompt_id}", timeout=30).json()
-        outputs = history.get(prompt_id, {}).get("outputs", {})
+        if entry is None:
+            raise TimeoutError(f"ComfyUI prompt {prompt_id} did not finish within {timeout_seconds}s")
+
+        status_info = entry.get("status", {})
+        if status_info.get("status_str") == "error":
+            raise RuntimeError(f"ComfyUI execution error: {status_info.get('messages')}")
+
+        outputs = entry.get("outputs", {})
         output_dir = self.comfy_dir / "output"
         files: list[Path] = []
         for node_output in outputs.values():
-            for key in ("images", "videos", "gifs"):
+            for key in ("videos", "images", "gifs"):
                 for item in node_output.get(key, []):
                     sub = item.get("subfolder", "")
                     path = output_dir / sub / item["filename"] if sub else output_dir / item["filename"]

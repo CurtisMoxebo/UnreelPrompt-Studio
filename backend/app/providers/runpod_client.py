@@ -68,6 +68,11 @@ class RunPodClient:
                     logger.error("RunPod job %s failed (%s): %s", job_id, state, data.get("error"))
                     raise RuntimeError(f"RunPod job {job_id} ended with {state}: {data.get('error')}")
                 await asyncio.sleep(self.poll_interval)
+            try:
+                await client.post(f"{self.base_url}/cancel/{job_id}")
+                logger.warning("Cancelled timed-out RunPod job %s", job_id)
+            except Exception:
+                pass
             raise TimeoutError(f"RunPod job {job_id} exceeded {self.timeout}s timeout")
 
 
