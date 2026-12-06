@@ -4,7 +4,6 @@ import * as Device from "expo-device";
 import { useRouter } from "expo-router";
 import { api } from "../../src/api/client";
 import { AspectRatioSelector } from "../../src/components/AspectRatioSelector";
-import { ChipSelector } from "../../src/components/ChipSelector";
 import { DropdownSelector } from "../../src/components/DropdownSelector";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { colors, radii, spacing } from "../../src/theme/tokens";
@@ -81,7 +80,7 @@ export default function CustomVideoScreen() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <ChipSelector
+      <DropdownSelector
         label="Character Type"
         options={characterTypes}
         selected={characterType}
