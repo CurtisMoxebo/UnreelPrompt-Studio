@@ -56,7 +56,7 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: spacing.lg, gap: spacing.lg },
+  content: { padding: spacing.lg, paddingBottom: 110, gap: spacing.lg },
   section: {
     backgroundColor: colors.surface,
     borderColor: colors.border,

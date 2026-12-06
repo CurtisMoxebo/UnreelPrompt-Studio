@@ -158,7 +158,7 @@ export default function HistoryScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  list: { padding: spacing.lg, gap: spacing.md, flexGrow: 1 },
+  list: { padding: spacing.lg, paddingBottom: 110, gap: spacing.md, flexGrow: 1 },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8, paddingTop: 80 },
   emptyTitle: { color: colors.text, fontSize: 18, fontWeight: "700" },
   emptySub: { color: colors.textMuted, fontSize: 14 },

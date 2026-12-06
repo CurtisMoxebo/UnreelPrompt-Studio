@@ -46,7 +46,7 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: spacing.lg, gap: spacing.lg },
+  content: { padding: spacing.lg, paddingBottom: 110, gap: spacing.lg },
   header: { gap: 4 },
   greeting: { color: colors.text, fontSize: 26, fontWeight: "800" },
   subtitle: { color: colors.textMuted, fontSize: 14 },
