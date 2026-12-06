@@ -114,7 +114,7 @@ export default function CustomVideoScreen() {
       <View
         style={[
           styles.footer,
-          { paddingBottom: Math.max(insets.bottom, spacing.md) },
+          { paddingBottom: Math.max(insets.bottom + 14, 28) },
         ]}
       >
         <PrimaryButton
@@ -135,7 +135,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     backgroundColor: colors.bg,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
   },
 });
