@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api, getStoredToken, setStoredToken } from "../api/client";
+import { setTrackedActiveJob } from "../services/backgroundJobs";
 import type { User } from "../types";
 
 const CACHED_USER_KEY = "unreelprompt_cached_user";
@@ -81,6 +82,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
+    await api.clearPushToken().catch(() => {});
+    await setTrackedActiveJob(null);
     await setStoredToken(null);
     await AsyncStorage.removeItem(CACHED_USER_KEY);
     setUser(null);

@@ -59,3 +59,30 @@ export function formatDuration(seconds: number): string {
   const rem = s % 60;
   return mins > 0 ? `${mins}m ${rem}s` : `${rem}s`;
 }
+
+export function formatElapsedTimer(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(clamped / 3600);
+  const mins = Math.floor((clamped % 3600) / 60);
+  const secs = clamped % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (hrs > 0) {
+    return `${hrs}:${pad(mins)}:${pad(secs)}`;
+  }
+  return `${pad(mins)}:${pad(secs)}`;
+}
+
+export function computeElapsedSeconds(params: {
+  createdAt?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  nowMs?: number;
+}): number {
+  const originIso = params.startedAt || params.createdAt;
+  if (!originIso) return 0;
+  const originMs = Date.parse(originIso);
+  if (!Number.isFinite(originMs)) return 0;
+  const endMs = params.completedAt ? Date.parse(params.completedAt) : (params.nowMs ?? Date.now());
+  if (!Number.isFinite(endMs)) return 0;
+  return Math.max(0, Math.floor((endMs - originMs) / 1000));
+}

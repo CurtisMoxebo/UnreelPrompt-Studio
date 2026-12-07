@@ -122,6 +122,15 @@ export const api = {
 
   me: () => request<User>("/auth/me"),
 
+  registerPushToken: (expoPushToken: string) =>
+    request<void>("/auth/push-token", {
+      method: "PUT",
+      body: JSON.stringify({ expo_push_token: expoPushToken }),
+    }),
+
+  clearPushToken: () =>
+    request<void>("/auth/push-token", { method: "DELETE" }),
+
   getCatalog: () => request<CatalogResponse>("/catalog", {}, false),
 
   uploadResource: async (uri: string, filename: string, mimeType: string) => {
@@ -162,6 +171,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  getActiveJob: async () => {
+    const res = await request<{ job: JobStatus | null }>("/generate/jobs/active");
+    return res.job;
+  },
 
   getJobStatus: (jobId: string) => request<JobStatus>(`/generate/jobs/${jobId}`),
 

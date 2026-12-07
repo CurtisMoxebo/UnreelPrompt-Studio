@@ -1,13 +1,20 @@
 import React, { useEffect, useState } from "react";
-import { View } from "react-native";
-import { Stack } from "expo-router";
+import { AppState, View } from "react-native";
+import * as Notifications from "expo-notifications";
+import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { LaunchScreen } from "../src/components/LaunchScreen";
 import { AuthProvider, useAuth } from "../src/context/AuthContext";
+import {
+  checkTrackedJobNow,
+  registerBackgroundJobTask,
+} from "../src/services/backgroundJobs";
+import { registerForNotificationsAsync } from "../src/services/notifications";
 import { colors } from "../src/theme/tokens";
 
 function RootGate() {
   const { user, loading } = useAuth();
+  const router = useRouter();
   const [minDelayDone, setMinDelayDone] = useState(false);
   const [mountLaunch, setMountLaunch] = useState(true);
 
@@ -15,6 +22,39 @@ function RootGate() {
     const timer = setTimeout(() => setMinDelayDone(true), 900);
     return () => clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    registerForNotificationsAsync();
+    registerBackgroundJobTask();
+    checkTrackedJobNow();
+
+    const appStateSub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        checkTrackedJobNow();
+      }
+    });
+
+    const openJobFromNotification = (response: Notifications.NotificationResponse | null) => {
+      const jobId = response?.notification.request.content.data?.jobId;
+      if (typeof jobId === "string" && jobId.length > 0) {
+        router.push({ pathname: "/generate/progress", params: { jobId } });
+      }
+    };
+
+    Notifications.getLastNotificationResponseAsync()
+      .then(openJobFromNotification)
+      .catch(() => {});
+
+    const notifSub = Notifications.addNotificationResponseReceivedListener(
+      openJobFromNotification
+    );
+
+    return () => {
+      appStateSub.remove();
+      notifSub.remove();
+    };
+  }, [user, router]);
 
   const showLaunch = loading || !minDelayDone;
 

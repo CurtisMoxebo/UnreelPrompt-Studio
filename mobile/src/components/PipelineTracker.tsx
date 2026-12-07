@@ -1,14 +1,19 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, radii, spacing } from "../theme/tokens";
-import type { PipelineStep } from "../types";
+import type { JobStatus, PipelineStep } from "../types";
+import { computeElapsedSeconds, formatElapsedTimer } from "../utils/validation";
 
 interface Props {
   steps: PipelineStep[];
   progressPercent: number;
   stage: string;
   queuePosition: number;
+  status?: JobStatus["status"];
+  createdAt?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
 }
 
 export function PipelineTracker({
@@ -16,8 +21,31 @@ export function PipelineTracker({
   progressPercent,
   stage,
   queuePosition,
+  status,
+  createdAt,
+  startedAt,
+  completedAt,
 }: Props) {
   const clamped = Math.max(0, Math.min(100, progressPercent));
+  const isFinished = status === "completed" || status === "failed";
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (isFinished) return;
+    setNowMs(Date.now());
+    const id = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isFinished, startedAt, createdAt]);
+
+  const elapsedSec = computeElapsedSeconds({
+    createdAt,
+    startedAt,
+    completedAt: isFinished ? completedAt : null,
+    nowMs,
+  });
+  const timerLabel = formatElapsedTimer(elapsedSec);
 
   return (
     <View style={styles.container}>
@@ -32,7 +60,13 @@ export function PipelineTracker({
 
       <View style={styles.headerRow}>
         <Text style={styles.stage}>{stage}</Text>
-        <Text style={styles.pct}>{clamped}%</Text>
+        <View style={styles.headerMeta}>
+          <View style={styles.timerPill}>
+            <Ionicons name="time-outline" size={14} color={colors.textMuted} />
+            <Text style={styles.timerText}>{timerLabel}</Text>
+          </View>
+          <Text style={styles.pct}>{clamped}%</Text>
+        </View>
       </View>
 
       <View style={styles.barTrack}>
@@ -104,6 +138,24 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   stage: { color: colors.text, fontSize: 15, fontWeight: "600", flex: 1 },
+  headerMeta: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  timerPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radii.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  timerText: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
   pct: { color: colors.accent, fontSize: 18, fontWeight: "800" },
   barTrack: {
     height: 10,

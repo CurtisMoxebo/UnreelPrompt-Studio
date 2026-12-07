@@ -83,6 +83,9 @@ export interface JobStatus {
   download_url: string | null;
   gpu_execution_seconds?: number;
   estimated_cost_usd?: number;
+  created_at?: string;
+  started_at?: string | null;
+  completed_at?: string | null;
   steps: PipelineStep[];
 }
 

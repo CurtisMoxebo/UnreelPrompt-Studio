@@ -27,7 +27,8 @@
       },
       "permissions": [
         "READ_MEDIA_IMAGES",
-        "READ_MEDIA_VIDEO"
+        "READ_MEDIA_VIDEO",
+        "POST_NOTIFICATIONS"
       ]
     },
     "web": {
@@ -37,7 +38,9 @@
       "expo-router",
       "expo-secure-store",
       "expo-asset",
-      "expo-font"
+      "expo-font",
+      "expo-background-task",
+      "expo-notifications"
     ]
   }
 }

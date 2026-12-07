@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeElapsedSeconds,
   formatDuration,
+  formatElapsedTimer,
   validateCustomVideoBounds,
   validatePersonalizedInput,
 } from "../utils/validation";
@@ -49,5 +51,30 @@ describe("mobile validation regression tests", () => {
   it("formats durations cleanly", () => {
     expect(formatDuration(25)).toBe("25s");
     expect(formatDuration(75)).toBe("1m 15s");
+  });
+
+  it("formats and computes live pipeline elapsed timer accurately", () => {
+    expect(formatElapsedTimer(0)).toBe("00:00");
+    expect(formatElapsedTimer(65)).toBe("01:05");
+    expect(formatElapsedTimer(3661)).toBe("1:01:01");
+
+    const start = "2026-12-07T00:00:00.000Z";
+    const end = "2026-12-07T00:02:35.000Z";
+    expect(
+      computeElapsedSeconds({
+        createdAt: start,
+        startedAt: start,
+        completedAt: end,
+      })
+    ).toBe(155);
+
+    expect(
+      computeElapsedSeconds({
+        createdAt: start,
+        startedAt: null,
+        completedAt: null,
+        nowMs: Date.parse("2026-12-07T00:00:42.000Z"),
+      })
+    ).toBe(42);
   });
 });

@@ -1,12 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, AppState, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../../src/api/client";
 import { PipelineTracker } from "../../src/components/PipelineTracker";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
+import { setTrackedActiveJob } from "../../src/services/backgroundJobs";
 import { clearDraftByType } from "../../src/services/drafts";
 import { downloadVideoToDevice } from "../../src/services/localVideos";
+import { notifyJobOutcome } from "../../src/services/notifications";
 import { colors, radii, spacing } from "../../src/theme/tokens";
 import type { JobStatus } from "../../src/types";
 import { formatDuration } from "../../src/utils/validation";
@@ -30,6 +33,7 @@ export default function GenerationProgressScreen() {
       setSavedLocally(false);
       setSaveMessage("");
       setJob(next);
+      await setTrackedActiveJob(next.job_id);
       router.replace({ pathname: "/generate/progress", params: { jobId: next.job_id } });
     } catch (err) {
       Alert.alert("Retry failed", (err as Error).message);
@@ -41,6 +45,7 @@ export default function GenerationProgressScreen() {
   useEffect(() => {
     if (!jobId) return;
     let active = true;
+    setTrackedActiveJob(jobId).catch(() => {});
 
     const poll = async () => {
       try {
@@ -48,30 +53,34 @@ export default function GenerationProgressScreen() {
         if (!active) return;
         setJob(status);
 
-        if (
-          status.status === "completed" &&
-          status.video_id &&
-          status.download_url &&
-          !downloadStartedRef.current
-        ) {
-          downloadStartedRef.current = true;
-          setSaveMessage("Downloading video to your device...");
-          try {
-            await downloadVideoToDevice(status.video_id, status.download_url);
-            await api.confirmVideoSaved(status.video_id);
-            await clearDraftByType(status.video_type);
-            if (active) {
-              setSavedLocally(true);
-              setSaveMessage("Saved on your device! Temporary cloud copy cleaned up.");
+        if (status.status === "completed") {
+          notifyJobOutcome(status).catch(() => {});
+          if (status.video_id && status.download_url && !downloadStartedRef.current) {
+            downloadStartedRef.current = true;
+            setSaveMessage("Downloading video to your device...");
+            try {
+              await downloadVideoToDevice(status.video_id, status.download_url);
+              await api.confirmVideoSaved(status.video_id);
+              await clearDraftByType(status.video_type);
+              await setTrackedActiveJob(null);
+              if (active) {
+                setSavedLocally(true);
+                setSaveMessage("Saved on your device! Temporary cloud copy cleaned up.");
+              }
+            } catch (err) {
+              if (active) {
+                setSaveMessage(`Download warning: ${(err as Error).message}`);
+              }
             }
-          } catch (err) {
-            if (active) {
-              setSaveMessage(`Download warning: ${(err as Error).message}`);
-            }
+          } else {
+            await setTrackedActiveJob(null);
           }
+        } else if (status.status === "failed") {
+          notifyJobOutcome(status).catch(() => {});
+          await setTrackedActiveJob(null);
         }
       } catch (err) {
-        if (active) {
+        if (active && AppState.currentState === "active") {
           Alert.alert("Status error", (err as Error).message);
         }
       }
@@ -83,9 +92,16 @@ export default function GenerationProgressScreen() {
       poll();
     }, 1500);
 
+    const appStateSub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active" && job?.status !== "completed" && job?.status !== "failed") {
+        poll();
+      }
+    });
+
     return () => {
       active = false;
       clearInterval(interval);
+      appStateSub.remove();
     };
   }, [jobId, job?.status]);
 
@@ -100,10 +116,23 @@ export default function GenerationProgressScreen() {
             progressPercent={job.progress_percent}
             stage={job.stage}
             queuePosition={job.queue_position}
+            status={job.status}
+            createdAt={job.created_at}
+            startedAt={job.started_at}
+            completedAt={job.completed_at}
           />
         ) : (
           <Text style={styles.muted}>Connecting to generation pipeline...</Text>
         )}
+
+        {job && (job.status === "queued" || job.status === "running") ? (
+          <View style={styles.bgHint}>
+            <Ionicons name="notifications-outline" size={18} color={colors.accent} />
+            <Text style={styles.bgHintText}>
+              You can leave or close the app — generation keeps running on the server and we'll notify you when it finishes.
+            </Text>
+          </View>
+        ) : null}
 
         {saveMessage ? (
           <View style={styles.banner}>
@@ -133,7 +162,7 @@ export default function GenerationProgressScreen() {
         ) : null}
       </ScrollView>
 
-      {job?.status === "failed" || job?.status === "completed" ? (
+      {job ? (
         <View
           style={[
             styles.footer,
@@ -154,7 +183,7 @@ export default function GenerationProgressScreen() {
                 onPress={() => router.replace("/(tabs)")}
               />
             </View>
-          ) : (
+          ) : job.status === "completed" ? (
             <View style={styles.actions}>
               <PrimaryButton
                 label={savedLocally ? "Open in History" : "Go to History"}
@@ -162,6 +191,14 @@ export default function GenerationProgressScreen() {
               />
               <PrimaryButton
                 label="Create Another"
+                variant="secondary"
+                onPress={() => router.replace("/(tabs)")}
+              />
+            </View>
+          ) : (
+            <View style={styles.actions}>
+              <PrimaryButton
+                label="Run in Background"
                 variant="secondary"
                 onPress={() => router.replace("/(tabs)")}
               />
@@ -179,6 +216,22 @@ const styles = StyleSheet.create({
   content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: 24 },
   title: { color: colors.text, fontSize: 22, fontWeight: "800" },
   muted: { color: colors.textMuted, fontSize: 14 },
+  bgHint: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radii.md,
+    padding: spacing.md,
+  },
+  bgHintText: {
+    color: colors.textMuted,
+    fontSize: 13,
+    lineHeight: 18,
+    flex: 1,
+  },
   banner: {
     backgroundColor: "rgba(34, 197, 94, 0.14)",
     borderColor: colors.success,
