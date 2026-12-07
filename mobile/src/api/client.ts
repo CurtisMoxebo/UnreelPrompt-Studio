@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as FileSystem from "expo-file-system/legacy";
 import * as SecureStore from "expo-secure-store";
 import type {
   AuthResponse,
@@ -124,12 +125,30 @@ export const api = {
   getCatalog: () => request<CatalogResponse>("/catalog", {}, false),
 
   uploadResource: async (uri: string, filename: string, mimeType: string) => {
-    const form = new FormData();
-    form.append("file", { uri, name: filename, type: mimeType } as unknown as Blob);
-    return request<{ object_key: string; filename: string }>("/generate/uploads", {
-      method: "POST",
-      body: form,
+    const baseUrl = await getApiBaseUrl();
+    const token = await getStoredToken();
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    const res = await FileSystem.uploadAsync(`${baseUrl}/generate/uploads`, uri, {
+      httpMethod: "POST",
+      uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+      fieldName: "file",
+      mimeType: mimeType || "application/octet-stream",
+      headers,
     });
+
+    const data = res.body ? JSON.parse(res.body) : null;
+    if (res.status < 200 || res.status >= 300) {
+      const detail =
+        typeof data?.detail === "string"
+          ? data.detail
+          : `Upload failed (${res.status})`;
+      throw new Error(detail);
+    }
+    return data as { object_key: string; filename: string };
   },
 
   startCustomVideo: (payload: CustomVideoRequest) =>
