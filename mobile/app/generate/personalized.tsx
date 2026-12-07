@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -14,7 +15,7 @@ import {
 import * as Device from "expo-device";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../../src/api/client";
@@ -49,6 +50,7 @@ export default function PersonalizedVideoScreen() {
   ]);
   const [promptModalOpen, setPromptModalOpen] = useState(false);
   const [jsonModalOpen, setJsonModalOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [submitLabel, setSubmitLabel] = useState<string>("Generate Video");
   const [submitting, setSubmitting] = useState(false);
@@ -262,27 +264,26 @@ export default function PersonalizedVideoScreen() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       keyboardVerticalOffset={Platform.OS === "ios" ? 96 : 0}
     >
+      <Stack.Screen
+        options={{
+          headerRight: () => (
+            <Pressable
+              onPress={() => setMenuOpen(true)}
+              hitSlop={10}
+              style={styles.headerMenuBtn}
+            >
+              <Ionicons name="ellipsis-vertical" size={22} color={colors.text} />
+            </Pressable>
+          ),
+        }}
+      />
+
       <ScrollView
         style={styles.screen}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
-        <View style={styles.row}>
-          <PrimaryButton
-            label="Import JSON"
-            variant="secondary"
-            onPress={() => setJsonModalOpen(true)}
-            style={styles.flex}
-          />
-          <PrimaryButton
-            label="Clear"
-            variant="danger"
-            onPress={handleClearForm}
-            style={styles.clearBtn}
-          />
-        </View>
-
         <View style={styles.field}>
           <Text style={styles.label}>Video Title</Text>
           <TextInput
@@ -436,6 +437,39 @@ export default function PersonalizedVideoScreen() {
           setScenes(data.scenes);
         }}
       />
+
+      <Modal
+        visible={menuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuOpen(false)}
+      >
+        <Pressable style={styles.menuBackdrop} onPress={() => setMenuOpen(false)}>
+          <View style={[styles.menuBox, { top: insets.top + 52 }]}>
+            <Pressable
+              style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]}
+              onPress={() => {
+                setMenuOpen(false);
+                setJsonModalOpen(true);
+              }}
+            >
+              <Ionicons name="code-slash-outline" size={18} color={colors.accent} />
+              <Text style={styles.menuItemText}>Import from JSON</Text>
+            </Pressable>
+            <View style={styles.menuDivider} />
+            <Pressable
+              style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]}
+              onPress={() => {
+                setMenuOpen(false);
+                handleClearForm();
+              }}
+            >
+              <Ionicons name="trash-outline" size={18} color={colors.danger} />
+              <Text style={[styles.menuItemText, { color: colors.danger }]}>Clear Form</Text>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -463,7 +497,40 @@ const styles = StyleSheet.create({
   muted: { color: colors.textMuted, fontSize: 13 },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   flex: { flex: 1 },
-  clearBtn: { paddingHorizontal: spacing.lg },
+  headerMenuBtn: { paddingHorizontal: 6, paddingVertical: 4 },
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.35)",
+  },
+  menuBox: {
+    position: "absolute",
+    right: spacing.md,
+    minWidth: 200,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radii.md,
+    overflow: "hidden",
+    ...Platform.select({
+      ios: {
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.4,
+        shadowRadius: 14,
+      },
+      android: { elevation: 12 },
+    }),
+  },
+  menuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 14,
+  },
+  menuItemPressed: { backgroundColor: colors.surfaceAlt },
+  menuItemText: { color: colors.text, fontSize: 15, fontWeight: "600" },
+  menuDivider: { height: 1, backgroundColor: colors.border },
   scenesHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
