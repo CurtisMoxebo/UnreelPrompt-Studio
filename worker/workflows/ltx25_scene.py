@@ -140,8 +140,15 @@ def build_ltx25_scene_workflow(
                 "inputs": {"av_latent": ["12", 0]},
             },
             "14": {
-                "class_type": "VAEDecode",
-                "inputs": {"samples": ["13", 0], "vae": ["3", 0]},
+                "class_type": "VAEDecodeTiled",
+                "inputs": {
+                    "samples": ["13", 0],
+                    "vae": ["3", 0],
+                    "tile_size": 512,
+                    "overlap": 64,
+                    "temporal_size": 64,
+                    "temporal_overlap": 8,
+                },
             },
             "15": {
                 "class_type": "LTXVAudioVAEDecode",

@@ -58,6 +58,7 @@ def test_ltx25_workflow_text_and_image_modes() -> None:
     assert "8" not in t2v
     assert t2v["7"]["inputs"]["width"] == 544
     assert t2v["7"]["inputs"]["height"] == 960
+    assert t2v["14"]["class_type"] == "VAEDecodeTiled"
     assert t2v["16"]["class_type"] == "CreateVideo"
     assert t2v["17"]["class_type"] == "SaveVideo"
 
