@@ -21,6 +21,7 @@ import { api } from "../../src/api/client";
 import { AspectRatioSelector } from "../../src/components/AspectRatioSelector";
 import { DropdownSelector } from "../../src/components/DropdownSelector";
 import { DurationSlider } from "../../src/components/DurationSlider";
+import { JsonImportModal } from "../../src/components/JsonImportModal";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { PromptResourceModal } from "../../src/components/PromptResourceModal";
 import {
@@ -46,6 +47,7 @@ export default function PersonalizedVideoScreen() {
     { script: "", duration_seconds: 5, resource_ids: [], use_previous_frame: false },
   ]);
   const [promptModalOpen, setPromptModalOpen] = useState(false);
+  const [jsonModalOpen, setJsonModalOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [submitLabel, setSubmitLabel] = useState<string>("Generate Video");
   const [submitting, setSubmitting] = useState(false);
@@ -241,6 +243,12 @@ export default function PersonalizedVideoScreen() {
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
+        <PrimaryButton
+          label="Import from JSON"
+          variant="secondary"
+          onPress={() => setJsonModalOpen(true)}
+        />
+
         <View style={styles.field}>
           <Text style={styles.label}>Video Title</Text>
           <TextInput
@@ -277,8 +285,11 @@ export default function PersonalizedVideoScreen() {
             />
           </View>
 
-          {resources.map((res) => (
+          {resources.map((res, rIdx) => (
             <View key={res.resource_id} style={styles.resourceRow}>
+              <View style={styles.numBadge}>
+                <Text style={styles.numBadgeText}>#{rIdx + 1}</Text>
+              </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.resTitle}>
                   [{res.kind.toUpperCase()}] {res.label}
@@ -345,9 +356,9 @@ export default function PersonalizedVideoScreen() {
                 label="Resources for this Scene"
                 selected={scene.resource_ids}
                 placeholder="None (text-only)"
-                options={resources.map((r) => ({
+                options={resources.map((r, rIdx) => ({
                   id: r.resource_id,
-                  label: `[${r.kind.toUpperCase()}] ${r.label || r.resource_id}`,
+                  label: `#${rIdx + 1} [${r.kind.toUpperCase()}] ${r.label || r.resource_id}`,
                 }))}
                 onChange={(rids) => setSceneResources(idx, rids)}
               />
@@ -378,6 +389,18 @@ export default function PersonalizedVideoScreen() {
         defaultLabel={`AI Image ${resources.length + 1}`}
         onClose={() => setPromptModalOpen(false)}
         onSave={handleSavePromptResource}
+      />
+
+      <JsonImportModal
+        visible={jsonModalOpen}
+        existingResources={resources}
+        onClose={() => setJsonModalOpen(false)}
+        onApply={(data) => {
+          setTitle(data.title);
+          setAspectRatio(data.aspectRatio);
+          setResources(data.resources);
+          setScenes(data.scenes);
+        }}
       />
     </KeyboardAvoidingView>
   );
@@ -432,4 +455,13 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   resTitle: { color: colors.text, fontSize: 13, fontWeight: "600" },
+  numBadge: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primary,
+    borderWidth: 1,
+    borderRadius: radii.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  numBadgeText: { color: colors.text, fontSize: 11, fontWeight: "800" },
 });
