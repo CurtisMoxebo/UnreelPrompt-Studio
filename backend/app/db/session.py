@@ -34,7 +34,23 @@ def init_db(database_url: str | None = None) -> None:
     from app.db import models  # noqa: F401
 
     Base.metadata.create_all(bind=_engine)
+    _ensure_user_columns(_engine)
     _ensure_video_record_columns(_engine)
+
+
+def _ensure_user_columns(engine) -> None:
+    """Safely add new columns to existing users tables without dropping data."""
+    inspector = inspect(engine)
+    if "users" not in inspector.get_table_names():
+        return
+    existing = {col["name"] for col in inspector.get_columns("users")}
+    additions = [
+        ("expo_push_token", "VARCHAR(255) NULL"),
+    ]
+    with engine.begin() as conn:
+        for col_name, col_def in additions:
+            if col_name not in existing:
+                conn.execute(text(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}"))
 
 
 def _ensure_video_record_columns(engine) -> None:

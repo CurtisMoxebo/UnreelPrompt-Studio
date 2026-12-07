@@ -105,6 +105,15 @@ async def start_generation(
     return snapshot
 
 
+@router.get("/jobs/active")
+async def get_active_job(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    queue = request.app.state.queue_manager
+    return {"job": queue.get_active_job_for_user(current_user.id)}
+
+
 @router.get("/jobs/{job_id}")
 async def get_job_status(
     job_id: str,

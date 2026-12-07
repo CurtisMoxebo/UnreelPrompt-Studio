@@ -78,6 +78,33 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthResponse:
     )
 
 
+class PushTokenRequest(BaseModel):
+    expo_push_token: str = Field(min_length=10, max_length=255)
+
+
 @router.get("/me", response_model=UserResponse)
 def me(current_user: User = Depends(get_current_user)) -> UserResponse:
     return UserResponse(id=current_user.id, email=current_user.email, username=current_user.username)
+
+
+@router.put("/push-token", status_code=status.HTTP_204_NO_CONTENT)
+def register_push_token(
+    payload: PushTokenRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    user = db.get(User, current_user.id)
+    if user is not None:
+        user.expo_push_token = payload.expo_push_token.strip()
+        db.commit()
+
+
+@router.delete("/push-token", status_code=status.HTTP_204_NO_CONTENT)
+def clear_push_token(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    user = db.get(User, current_user.id)
+    if user is not None:
+        user.expo_push_token = None
+        db.commit()

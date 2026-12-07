@@ -40,6 +40,8 @@ class GenerationJob:
     estimated_cost_usd: float = 0.0
     logs: list[str] = field(default_factory=list)
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
     steps: list[PipelineStep] = field(
         default_factory=lambda: [
             PipelineStep(id="queue", label="Queue", status="in_progress"),
@@ -78,19 +80,28 @@ class GenerationJob:
             "download_url": self.download_url,
             "gpu_execution_seconds": self.gpu_execution_seconds,
             "estimated_cost_usd": self.estimated_cost_usd,
+            "created_at": self.created_at.isoformat(),
+            "started_at": self.started_at.isoformat() if self.started_at else None,
+            "completed_at": self.completed_at.isoformat() if self.completed_at else None,
             "logs": list(self.logs),
             "steps": [{"id": s.id, "label": s.label, "status": s.status} for s in self.steps],
         }
 
 
 JobRunner = Callable[[GenerationJob], Awaitable[None]]
+JobFinishedHook = Callable[[GenerationJob], Awaitable[Any]]
 
 
 class SingleUserQueueManager:
     """Guarantees only ONE generation job runs at a time across all users, FIFO."""
 
-    def __init__(self, runner: JobRunner) -> None:
+    def __init__(
+        self,
+        runner: JobRunner,
+        on_job_finished: JobFinishedHook | None = None,
+    ) -> None:
         self._runner = runner
+        self._on_job_finished = on_job_finished
         self._jobs: dict[str, GenerationJob] = {}
         self._waiting: deque[str] = deque()
         self._active_job_id: str | None = None
@@ -169,6 +180,12 @@ class SingleUserQueueManager:
             job.stage = f"Waiting in queue (position #{pos})"
         return job.to_dict(queue_position=pos)
 
+    def get_active_job_for_user(self, user_id: str) -> dict[str, Any] | None:
+        for job in self._jobs.values():
+            if job.user_id == user_id and job.status in ("queued", "running"):
+                return self.get_job_snapshot(job.job_id)
+        return None
+
     def queue_length(self) -> int:
         return len(self._waiting) + (1 if self._active_job_id else 0)
 
@@ -183,6 +200,7 @@ class SingleUserQueueManager:
             job = self._jobs[job_id]
             self._active_job_id = job_id
             started = time.monotonic()
+            job.started_at = datetime.now(timezone.utc)
             job.status = "running"
             job.set_step("queue", "done")
             job.stage = "Starting generation pipeline"
@@ -191,6 +209,7 @@ class SingleUserQueueManager:
             try:
                 await self._runner(job)
                 job.status = "completed"
+                job.completed_at = datetime.now(timezone.utc)
                 job.progress_percent = 100
                 job.set_step("save", "done")
                 job.stage = "Video ready!"
@@ -199,6 +218,7 @@ class SingleUserQueueManager:
                 )
             except Exception as exc:
                 job.status = "failed"
+                job.completed_at = datetime.now(timezone.utc)
                 job.error = str(exc)
                 job.stage = f"Failed: {exc}"
                 for step in job.steps:
@@ -208,3 +228,8 @@ class SingleUserQueueManager:
                 logger.exception("[job=%s] Unhandled error in generation pipeline", job_id[:8])
             finally:
                 self._active_job_id = None
+                if self._on_job_finished is not None:
+                    try:
+                        await self._on_job_finished(job)
+                    except Exception as hook_exc:
+                        logger.warning("[job=%s] on_job_finished hook error: %s", job_id[:8], hook_exc)

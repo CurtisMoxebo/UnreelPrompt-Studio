@@ -22,6 +22,7 @@ from app.api.history import router as history_router
 from app.auth.router import router as auth_router
 from app.config import Settings, get_settings
 from app.db.session import get_session_factory, init_db
+from app.notifications.push import PushNotificationService
 from app.pipeline.ffmpeg_stitcher import FFmpegStitcher
 from app.pipeline.orchestrator import VideoPipelineOrchestrator
 from app.pipeline.queue_manager import SingleUserQueueManager
@@ -49,9 +50,14 @@ def create_app(
             stitcher=FFmpegStitcher(ffmpeg_bin=cfg.ffmpeg_bin),
             gpu_cost_per_second=cfg.runpod_gpu_cost_per_second,
         )
-        queue_manager = SingleUserQueueManager(runner=orchestrator.run_job)
+        push_service = PushNotificationService(session_factory=get_session_factory)
+        queue_manager = SingleUserQueueManager(
+            runner=orchestrator.run_job,
+            on_job_finished=push_service.notify_job_finished,
+        )
         app.state.storage = storage_impl
         app.state.providers = providers_impl
+        app.state.push_service = push_service
         app.state.queue_manager = queue_manager
         queue_manager.start()
         try:
