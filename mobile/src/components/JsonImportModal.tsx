@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -36,12 +36,6 @@ export function JsonImportModal({
 }: Props) {
   const [text, setText] = useState(PERSONALIZED_JSON_TEMPLATE);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (visible && !text.trim()) {
-      setText(PERSONALIZED_JSON_TEMPLATE);
-    }
-  }, [visible, text]);
 
   const handleCopyTemplate = async () => {
     await Clipboard.setStringAsync(PERSONALIZED_JSON_TEMPLATE);
