@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../../src/api/client";
 import { AspectRatioSelector } from "../../src/components/AspectRatioSelector";
-import { ChipSelector } from "../../src/components/ChipSelector";
+import { DropdownSelector } from "../../src/components/DropdownSelector";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { colors, radii, spacing } from "../../src/theme/tokens";
 import type {
@@ -113,18 +113,13 @@ export default function PersonalizedVideoScreen() {
     setScenes((prev) => prev.map((s, i) => (i === index ? { ...s, ...patch } : s)));
   };
 
-  const toggleSceneResource = (sceneIndex: number, resourceId: string) => {
+  const selectSceneResource = (sceneIndex: number, resourceId: string) => {
     setScenes((prev) =>
-      prev.map((s, i) => {
-        if (i !== sceneIndex) return s;
-        const exists = s.resource_ids.includes(resourceId);
-        return {
-          ...s,
-          resource_ids: exists
-            ? s.resource_ids.filter((id) => id !== resourceId)
-            : [...s.resource_ids, resourceId],
-        };
-      })
+      prev.map((s, i) =>
+        i === sceneIndex
+          ? { ...s, resource_ids: resourceId ? [resourceId] : [] }
+          : s
+      )
     );
   };
 
@@ -276,14 +271,24 @@ export default function PersonalizedVideoScreen() {
           ) : null}
 
           {resources.length > 0 ? (
-            <ChipSelector
-              label="Attach Resources"
-              multi
-              options={resources.map((r) => ({ id: r.resource_id, label: r.label || r.resource_id }))}
-              selected={scene.resource_ids}
-              onChange={(rid) => toggleSceneResource(idx, rid)}
+            <DropdownSelector
+              label="Resource for this Scene"
+              selected={scene.resource_ids[0] ?? ""}
+              placeholder="None (text-only)"
+              options={[
+                { id: "", label: "None (text-only)" },
+                ...resources.map((r) => ({
+                  id: r.resource_id,
+                  label: `[${r.kind.toUpperCase()}] ${r.label || r.resource_id}`,
+                })),
+              ]}
+              onChange={(rid) => selectSceneResource(idx, rid)}
             />
-          ) : null}
+          ) : (
+            <Text style={styles.muted}>
+              Add resources above to pick one for this scene.
+            </Text>
+          )}
         </View>
       ))}
       </ScrollView>
