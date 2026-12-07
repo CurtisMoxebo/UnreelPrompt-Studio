@@ -40,38 +40,24 @@ export default function PersonalizedVideoScreen() {
     { script: "", duration_seconds: 5, resource_ids: [], use_previous_frame: false },
   ]);
   const [promptModalOpen, setPromptModalOpen] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
+  const [submitLabel, setSubmitLabel] = useState<string>("Generate Video");
   const [submitting, setSubmitting] = useState(false);
 
-  const uploadBatch = async (
+  const addLocalMediaItems = (
     items: Array<{ uri: string; name: string; mimeType: string; kind: ResourceKind }>
   ) => {
     if (items.length === 0) return;
-    const uploadedResources: PersonalizedResourceInput[] = [];
-    try {
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        setUploadProgress(
-          items.length > 1 ? `Uploading ${i + 1}/${items.length}...` : "Uploading..."
-        );
-        const uploaded = await api.uploadResource(item.uri, item.name, item.mimeType);
-        uploadedResources.push({
-          resource_id: `res_${Date.now()}_${i + 1}`,
-          kind: item.kind,
-          label: item.name,
-          object_key: uploaded.object_key,
-          local_uri: item.uri,
-        });
-      }
-      setResources((prev) => [...prev, ...uploadedResources]);
-    } catch (err) {
-      if (uploadedResources.length > 0) {
-        setResources((prev) => [...prev, ...uploadedResources]);
-      }
-      Alert.alert("Upload failed", (err as Error).message);
-    } finally {
-      setUploadProgress(null);
-    }
+    const now = Date.now();
+    setResources((prev) => [
+      ...prev,
+      ...items.map((item, i) => ({
+        resource_id: `res_${now}_${prev.length + i + 1}`,
+        kind: item.kind,
+        label: item.name,
+        local_uri: item.uri,
+        mime_type: item.mimeType,
+      })),
+    ]);
   };
 
   const pickPhotoOrVideo = async () => {
@@ -88,7 +74,7 @@ export default function PersonalizedVideoScreen() {
       const mime = asset.mimeType || (kind === "video" ? "video/mp4" : "image/png");
       return { uri: asset.uri, name, mimeType: mime, kind };
     });
-    await uploadBatch(items);
+    addLocalMediaItems(items);
   };
 
   const pickAudioOrFile = async () => {
@@ -112,7 +98,7 @@ export default function PersonalizedVideoScreen() {
         kind,
       };
     });
-    await uploadBatch(items);
+    addLocalMediaItems(items);
   };
 
   const handleAddMedia = () => {
@@ -181,10 +167,31 @@ export default function PersonalizedVideoScreen() {
     }
     setSubmitting(true);
     try {
+      const toUpload = resources.filter(
+        (r) => r.kind !== "prompt" && !r.object_key && r.local_uri
+      );
+      const uploadedKeys: Record<string, string> = {};
+      for (let i = 0; i < toUpload.length; i++) {
+        const res = toUpload[i];
+        setSubmitLabel(`Uploading media ${i + 1}/${toUpload.length}...`);
+        const uploaded = await api.uploadResource(
+          res.local_uri!,
+          res.label || `${res.kind}_${i + 1}`,
+          res.mime_type || "application/octet-stream"
+        );
+        uploadedKeys[res.resource_id] = uploaded.object_key;
+      }
+
+      setSubmitLabel("Starting generation...");
+      const preparedResources = resources.map(({ local_uri: _u, mime_type: _m, ...rest }) => ({
+        ...rest,
+        object_key: rest.object_key || uploadedKeys[rest.resource_id],
+      }));
+
       const job = await api.startPersonalizedVideo({
         title: title.trim(),
         aspect_ratio: aspectRatio,
-        resources: resources.map(({ local_uri: _u, ...rest }) => rest),
+        resources: preparedResources,
         scenes,
         phone_model: Device.modelName || `${Device.brand || "Mobile"} Device`,
       });
@@ -193,6 +200,7 @@ export default function PersonalizedVideoScreen() {
       Alert.alert("Could not start generation", (e as Error).message);
     } finally {
       setSubmitting(false);
+      setSubmitLabel("Generate Video");
     }
   };
 
@@ -220,16 +228,16 @@ export default function PersonalizedVideoScreen() {
           <Text style={styles.sectionTitle}>Resources ({resources.length})</Text>
           <View style={styles.row}>
             <PrimaryButton
-              label={uploadProgress || "+ Media"}
+              label="+ Media"
               variant="secondary"
-              loading={uploadProgress !== null}
+              disabled={submitting}
               onPress={handleAddMedia}
               style={styles.flex}
             />
             <PrimaryButton
               label="+ Prompt"
               variant="secondary"
-              disabled={uploadProgress !== null}
+              disabled={submitting}
               onPress={() => setPromptModalOpen(true)}
               style={styles.flex}
             />
@@ -327,7 +335,7 @@ export default function PersonalizedVideoScreen() {
         ]}
       >
         <PrimaryButton
-          label="Generate Video"
+          label={submitLabel}
           onPress={handleGenerate}
           loading={submitting}
         />

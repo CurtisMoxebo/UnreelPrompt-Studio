@@ -31,11 +31,19 @@ describe("mobile validation regression tests", () => {
 
     expect(
       validatePersonalizedInput(
-        "Missing Upload",
+        "Deferred Local Media",
+        [{ script: "Opening shot", duration_seconds: 5, resource_ids: ["r1"], use_previous_frame: false }],
+        [{ resource_id: "r1", kind: "image", label: "Hero", local_uri: "file:///hero.png" }]
+      )
+    ).toBeNull();
+
+    expect(
+      validatePersonalizedInput(
+        "Missing Media",
         [{ script: "Opening shot", duration_seconds: 5, resource_ids: ["r1"], use_previous_frame: false }],
         [{ resource_id: "r1", kind: "image", label: "Hero" }]
       )
-    ).toMatch(/not finished uploading/);
+    ).toMatch(/missing its media file/);
   });
 
   it("formats durations cleanly", () => {

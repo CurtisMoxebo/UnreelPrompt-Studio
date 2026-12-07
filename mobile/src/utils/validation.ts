@@ -44,9 +44,10 @@ export function validatePersonalizedInput(
     }
     if (
       (r.kind === "image" || r.kind === "video" || r.kind === "audio") &&
-      !r.object_key
+      !r.object_key &&
+      !r.local_uri
     ) {
-      return `Resource "${r.label || r.resource_id}" has not finished uploading.`;
+      return `Resource "${r.label || r.resource_id}" is missing its media file.`;
     }
   }
   return null;

@@ -45,6 +45,7 @@ export interface PersonalizedResourceInput {
   object_key?: string;
   prompt?: string;
   local_uri?: string;
+  mime_type?: string;
 }
 
 export interface PersonalizedSceneInput {
