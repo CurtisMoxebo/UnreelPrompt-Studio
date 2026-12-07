@@ -146,12 +146,10 @@ export default function PersonalizedVideoScreen() {
     setScenes((prev) => prev.map((s, i) => (i === index ? { ...s, ...patch } : s)));
   };
 
-  const selectSceneResource = (sceneIndex: number, resourceId: string) => {
+  const setSceneResources = (sceneIndex: number, resourceIds: string[]) => {
     setScenes((prev) =>
       prev.map((s, i) =>
-        i === sceneIndex
-          ? { ...s, resource_ids: resourceId ? [resourceId] : [] }
-          : s
+        i === sceneIndex ? { ...s, resource_ids: resourceIds } : s
       )
     );
   };
@@ -318,21 +316,19 @@ export default function PersonalizedVideoScreen() {
 
             {resources.length > 0 ? (
               <DropdownSelector
-                label="Resource for this Scene"
-                selected={scene.resource_ids[0] ?? ""}
+                multi
+                label="Resources for this Scene"
+                selected={scene.resource_ids}
                 placeholder="None (text-only)"
-                options={[
-                  { id: "", label: "None (text-only)" },
-                  ...resources.map((r) => ({
-                    id: r.resource_id,
-                    label: `[${r.kind.toUpperCase()}] ${r.label || r.resource_id}`,
-                  })),
-                ]}
-                onChange={(rid) => selectSceneResource(idx, rid)}
+                options={resources.map((r) => ({
+                  id: r.resource_id,
+                  label: `[${r.kind.toUpperCase()}] ${r.label || r.resource_id}`,
+                }))}
+                onChange={(rids) => setSceneResources(idx, rids)}
               />
             ) : (
               <Text style={styles.muted}>
-                Add resources above to pick one for this scene.
+                Add resources above to pick ones for this scene.
               </Text>
             )}
           </View>
