@@ -66,8 +66,10 @@ async function request<T>(
     }
   }
 
+  const isUpload = options.body instanceof FormData;
+  const timeoutMs = isUpload ? 120000 : 15000;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
   try {
     res = await fetch(`${baseUrl}${path}`, {
