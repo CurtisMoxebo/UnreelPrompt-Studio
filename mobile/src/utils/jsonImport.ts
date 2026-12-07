@@ -9,12 +9,6 @@ export const PERSONALIZED_JSON_TEMPLATE = JSON.stringify(
   {
     title: "My Awesome Short",
     aspect_ratio: "9:16",
-    prompt_resources: [
-      {
-        label: "Main Character",
-        prompt: "A cinematic close-up portrait of the main character in dramatic lighting",
-      },
-    ],
     scenes: [
       {
         script: "Opening shot with camera slowly pushing in and ambient city sound.",
@@ -25,7 +19,7 @@ export const PERSONALIZED_JSON_TEMPLATE = JSON.stringify(
       {
         script: "Continuation shot with dialogue and upbeat sound effects.",
         duration_seconds: 8,
-        resources: [1],
+        resources: [1, 2],
         use_previous_frame: true,
       },
     ],

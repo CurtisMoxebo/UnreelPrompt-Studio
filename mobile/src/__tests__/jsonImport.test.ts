@@ -6,15 +6,20 @@ import {
 import type { PersonalizedResourceInput } from "../types";
 
 describe("parsePersonalizedJson regression tests", () => {
-  it("parses the built-in template cleanly", () => {
-    const res = parsePersonalizedJson(PERSONALIZED_JSON_TEMPLATE, []);
+  it("parses the built-in template cleanly with existing resources", () => {
+    const existing: PersonalizedResourceInput[] = [
+      { resource_id: "r1", kind: "image", label: "Hero.png", local_uri: "file:///hero.png" },
+      { resource_id: "r2", kind: "image", label: "City.png", local_uri: "file:///city.png" },
+    ];
+    const res = parsePersonalizedJson(PERSONALIZED_JSON_TEMPLATE, existing);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.data.title).toBe("My Awesome Short");
       expect(res.data.aspectRatio).toBe("9:16");
-      expect(res.data.resources).toHaveLength(1);
+      expect(res.data.resources).toHaveLength(2);
       expect(res.data.scenes).toHaveLength(2);
-      expect(res.data.scenes[0].resource_ids).toEqual([res.data.resources[0].resource_id]);
+      expect(res.data.scenes[0].resource_ids).toEqual(["r1"]);
+      expect(res.data.scenes[1].resource_ids).toEqual(["r1", "r2"]);
     }
   });
 
