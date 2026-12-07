@@ -1,6 +1,6 @@
 export type CharacterType = "animated" | "real_human";
 export type AspectRatio = "9:16" | "16:9";
-export type ResourceKind = "image" | "video" | "prompt";
+export type ResourceKind = "image" | "video" | "audio" | "prompt";
 
 export interface User {
   id: string;

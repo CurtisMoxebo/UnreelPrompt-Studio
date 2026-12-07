@@ -15,7 +15,11 @@ from app.strategies.registry import get_strategy
 
 router = APIRouter(prefix="/generate", tags=["generation"])
 
-ALLOWED_UPLOAD_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mov"}
+ALLOWED_UPLOAD_EXTENSIONS = {
+    ".png", ".jpg", ".jpeg", ".webp",
+    ".mp4", ".mov",
+    ".mp3", ".wav", ".m4a", ".aac", ".ogg",
+}
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
 
 

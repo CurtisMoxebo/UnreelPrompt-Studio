@@ -42,7 +42,10 @@ export function validatePersonalizedInput(
     if (r.kind === "prompt" && (!r.prompt || !r.prompt.trim())) {
       return `Resource "${r.label || r.resource_id}" needs an AI prompt.`;
     }
-    if ((r.kind === "image" || r.kind === "video") && !r.object_key) {
+    if (
+      (r.kind === "image" || r.kind === "video" || r.kind === "audio") &&
+      !r.object_key
+    ) {
       return `Resource "${r.label || r.resource_id}" has not finished uploading.`;
     }
   }

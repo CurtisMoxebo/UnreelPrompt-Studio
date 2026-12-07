@@ -55,14 +55,14 @@ class CustomVideoPayload(BaseModel):
 
 class PersonalizedResource(BaseModel):
     resource_id: str = Field(min_length=1, max_length=64)
-    kind: Literal["image", "video", "prompt"]
+    kind: Literal["image", "video", "audio", "prompt"]
     label: str = Field(default="", max_length=120)
     object_key: str | None = Field(default=None, max_length=512)
     prompt: str | None = Field(default=None, max_length=1000)
 
     @model_validator(mode="after")
     def validate_resource(self) -> "PersonalizedResource":
-        if self.kind in ("image", "video") and not self.object_key:
+        if self.kind in ("image", "video", "audio") and not self.object_key:
             raise ValueError(f"Resource {self.resource_id!r} of kind {self.kind!r} requires object_key")
         if self.kind == "prompt" and not (self.prompt and self.prompt.strip()):
             raise ValueError(f"Resource {self.resource_id!r} of kind 'prompt' requires a non-empty prompt")

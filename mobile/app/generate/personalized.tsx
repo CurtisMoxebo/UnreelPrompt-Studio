@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import * as Device from "expo-device";
+import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -18,11 +19,13 @@ import { api } from "../../src/api/client";
 import { AspectRatioSelector } from "../../src/components/AspectRatioSelector";
 import { DropdownSelector } from "../../src/components/DropdownSelector";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
+import { PromptResourceModal } from "../../src/components/PromptResourceModal";
 import { colors, radii, spacing } from "../../src/theme/tokens";
 import type {
   AspectRatio,
   PersonalizedResourceInput,
   PersonalizedSceneInput,
+  ResourceKind,
 } from "../../src/types";
 import { MAX_SCENE_SECONDS, validatePersonalizedInput } from "../../src/utils/validation";
 
@@ -35,33 +38,27 @@ export default function PersonalizedVideoScreen() {
   const [scenes, setScenes] = useState<PersonalizedSceneInput[]>([
     { script: "", duration_seconds: 5, resource_ids: [], use_previous_frame: false },
   ]);
-  const [promptResLabel, setPromptResLabel] = useState("");
-  const [promptResText, setPromptResText] = useState("");
+  const [promptModalOpen, setPromptModalOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const pickMediaResource = async (kind: "image" | "video") => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: kind === "image" ? ["images"] : ["videos"],
-      quality: 0.85,
-    });
-    if (result.canceled || !result.assets[0]) return;
-    const asset = result.assets[0];
+  const uploadAndAddMedia = async (
+    uri: string,
+    name: string,
+    mimeType: string,
+    kind: ResourceKind
+  ) => {
     setUploading(true);
     try {
-      const ext = kind === "image" ? "png" : "mp4";
-      const name = asset.fileName || `resource_${Date.now()}.${ext}`;
-      const mime = asset.mimeType || (kind === "image" ? "image/png" : "video/mp4");
-      const uploaded = await api.uploadResource(asset.uri, name, mime);
-      const id = `res_${resources.length + 1}`;
+      const uploaded = await api.uploadResource(uri, name, mimeType);
       setResources((prev) => [
         ...prev,
         {
-          resource_id: id,
+          resource_id: `res_${Date.now()}_${prev.length + 1}`,
           kind,
           label: name,
           object_key: uploaded.object_key,
-          local_uri: asset.uri,
+          local_uri: uri,
         },
       ]);
     } catch (err) {
@@ -71,23 +68,54 @@ export default function PersonalizedVideoScreen() {
     }
   };
 
-  const addPromptResource = () => {
-    if (!promptResText.trim()) {
-      Alert.alert("Missing prompt", "Describe the image you want the AI to generate.");
-      return;
-    }
-    const id = `res_${resources.length + 1}`;
+  const pickPhotoOrVideo = async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images", "videos"],
+      quality: 0.85,
+    });
+    if (result.canceled || !result.assets[0]) return;
+    const asset = result.assets[0];
+    const kind: ResourceKind = asset.type === "video" ? "video" : "image";
+    const ext = kind === "video" ? "mp4" : "png";
+    const name = asset.fileName || `${kind}_${Date.now()}.${ext}`;
+    const mime = asset.mimeType || (kind === "video" ? "video/mp4" : "image/png");
+    await uploadAndAddMedia(asset.uri, name, mime, kind);
+  };
+
+  const pickAudioOrFile = async () => {
+    const result = await DocumentPicker.getDocumentAsync({
+      type: ["audio/*", "image/*", "video/*"],
+      copyToCacheDirectory: true,
+    });
+    if (result.canceled || !result.assets[0]) return;
+    const asset = result.assets[0];
+    const mime = asset.mimeType || "application/octet-stream";
+    const kind: ResourceKind = mime.startsWith("audio/")
+      ? "audio"
+      : mime.startsWith("video/")
+        ? "video"
+        : "image";
+    await uploadAndAddMedia(asset.uri, asset.name || `media_${Date.now()}`, mime, kind);
+  };
+
+  const handleAddMedia = () => {
+    Alert.alert("Add Media", "Pick a photo, video, or audio file from your device:", [
+      { text: "Photo / Video (Gallery)", onPress: pickPhotoOrVideo },
+      { text: "Audio / Media File", onPress: pickAudioOrFile },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  };
+
+  const handleSavePromptResource = (label: string, prompt: string) => {
     setResources((prev) => [
       ...prev,
       {
-        resource_id: id,
+        resource_id: `res_${Date.now()}_${prev.length + 1}`,
         kind: "prompt",
-        label: promptResLabel.trim() || `AI Image ${prev.length + 1}`,
-        prompt: promptResText.trim(),
+        label,
+        prompt,
       },
     ]);
-    setPromptResLabel("");
-    setPromptResText("");
   };
 
   const removeResource = (id: string) => {
@@ -154,143 +182,131 @@ export default function PersonalizedVideoScreen() {
   return (
     <View style={styles.root}>
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <View style={styles.field}>
-        <Text style={styles.label}>Video Title</Text>
-        <TextInput
-          style={styles.input}
-          value={title}
-          onChangeText={setTitle}
-          placeholder="Give your video a title"
-          placeholderTextColor={colors.textMuted}
-        />
-      </View>
-
-      <AspectRatioSelector
-        selected={aspectRatio}
-        onChange={setAspectRatio}
-      />
-
-      {/* Resources section */}
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Resources (Characters, Settings, Media)</Text>
-        <View style={styles.row}>
-          <PrimaryButton
-            label={uploading ? "Uploading..." : "+ Image"}
-            variant="secondary"
-            loading={uploading}
-            onPress={() => pickMediaResource("image")}
-            style={styles.flex}
-          />
-          <PrimaryButton
-            label="+ Video"
-            variant="secondary"
-            disabled={uploading}
-            onPress={() => pickMediaResource("video")}
-            style={styles.flex}
+        <View style={styles.field}>
+          <Text style={styles.label}>Video Title</Text>
+          <TextInput
+            style={styles.input}
+            value={title}
+            onChangeText={setTitle}
+            placeholder="Give your video a title"
+            placeholderTextColor={colors.textMuted}
           />
         </View>
 
-        <TextInput
-          style={styles.input}
-          placeholder="AI Image label (e.g. Main Hero)"
-          placeholderTextColor={colors.textMuted}
-          value={promptResLabel}
-          onChangeText={setPromptResLabel}
+        <AspectRatioSelector
+          selected={aspectRatio}
+          onChange={setAspectRatio}
         />
-        <TextInput
-          style={styles.input}
-          placeholder="Or describe an image for AI to generate..."
-          placeholderTextColor={colors.textMuted}
-          value={promptResText}
-          onChangeText={setPromptResText}
-        />
-        <PrimaryButton label="+ Add AI Image Prompt Resource" variant="secondary" onPress={addPromptResource} />
 
-        {resources.map((res) => (
-          <View key={res.resource_id} style={styles.resourceRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.resTitle}>
-                [{res.kind.toUpperCase()}] {res.label}
-              </Text>
-              {res.prompt ? <Text style={styles.muted}>{res.prompt}</Text> : null}
-            </View>
-            <Pressable onPress={() => removeResource(res.resource_id)} hitSlop={8}>
-              <Ionicons name="trash-outline" size={20} color={colors.danger} />
-            </Pressable>
-          </View>
-        ))}
-      </View>
-
-      {/* Scenes section */}
-      <View style={styles.scenesHeader}>
-        <Text style={styles.sectionTitle}>Scene Scripts ({scenes.length})</Text>
-        <PrimaryButton label="+ Add Scene" variant="secondary" onPress={addScene} />
-      </View>
-
-      {scenes.map((scene, idx) => (
-        <View key={idx} style={styles.card}>
-          <View style={styles.scenesHeader}>
-            <Text style={styles.label}>Scene {idx + 1}</Text>
-            {scenes.length > 1 ? (
-              <Pressable onPress={() => removeScene(idx)} hitSlop={8}>
-                <Ionicons name="close-circle-outline" size={22} color={colors.danger} />
-              </Pressable>
-            ) : null}
-          </View>
-
-          <TextInput
-            style={[styles.input, styles.multiline]}
-            multiline
-            placeholder="Describe visual action, dialogue, and sound effects..."
-            placeholderTextColor={colors.textMuted}
-            value={scene.script}
-            onChangeText={(txt) => updateScene(idx, { script: txt })}
-          />
-
+        {/* Resources section: Media (photo/video/audio) or Prompt modal */}
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Resources ({resources.length})</Text>
           <View style={styles.row}>
-            <Text style={styles.muted}>Duration (max {MAX_SCENE_SECONDS}s):</Text>
-            <TextInput
-              style={[styles.input, styles.durInput]}
-              keyboardType="numeric"
-              value={String(scene.duration_seconds)}
-              onChangeText={(v) => {
-                const n = Number(v);
-                updateScene(idx, { duration_seconds: Number.isFinite(n) ? n : 0 });
-              }}
+            <PrimaryButton
+              label={uploading ? "Uploading..." : "+ Media"}
+              variant="secondary"
+              loading={uploading}
+              onPress={handleAddMedia}
+              style={styles.flex}
+            />
+            <PrimaryButton
+              label="+ Prompt"
+              variant="secondary"
+              disabled={uploading}
+              onPress={() => setPromptModalOpen(true)}
+              style={styles.flex}
             />
           </View>
 
-          {idx > 0 ? (
+          {resources.map((res) => (
+            <View key={res.resource_id} style={styles.resourceRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.resTitle}>
+                  [{res.kind.toUpperCase()}] {res.label}
+                </Text>
+                {res.prompt ? (
+                  <Text style={styles.muted} numberOfLines={2}>
+                    {res.prompt}
+                  </Text>
+                ) : null}
+              </View>
+              <Pressable onPress={() => removeResource(res.resource_id)} hitSlop={8}>
+                <Ionicons name="trash-outline" size={20} color={colors.danger} />
+              </Pressable>
+            </View>
+          ))}
+        </View>
+
+        {/* Scenes section */}
+        <View style={styles.scenesHeader}>
+          <Text style={styles.sectionTitle}>Scene Scripts ({scenes.length})</Text>
+          <PrimaryButton label="+ Add Scene" variant="secondary" onPress={addScene} />
+        </View>
+
+        {scenes.map((scene, idx) => (
+          <View key={idx} style={styles.card}>
             <View style={styles.scenesHeader}>
-              <Text style={styles.muted}>Use last frame from Scene {idx}</Text>
-              <Switch
-                value={scene.use_previous_frame}
-                onValueChange={(val) => updateScene(idx, { use_previous_frame: val })}
+              <Text style={styles.label}>Scene {idx + 1}</Text>
+              {scenes.length > 1 ? (
+                <Pressable onPress={() => removeScene(idx)} hitSlop={8}>
+                  <Ionicons name="close-circle-outline" size={22} color={colors.danger} />
+                </Pressable>
+              ) : null}
+            </View>
+
+            <TextInput
+              style={[styles.input, styles.multiline]}
+              multiline
+              placeholder="Describe visual action, dialogue, and sound effects..."
+              placeholderTextColor={colors.textMuted}
+              value={scene.script}
+              onChangeText={(txt) => updateScene(idx, { script: txt })}
+            />
+
+            <View style={styles.row}>
+              <Text style={styles.muted}>Duration (max {MAX_SCENE_SECONDS}s):</Text>
+              <TextInput
+                style={[styles.input, styles.durInput]}
+                keyboardType="numeric"
+                value={String(scene.duration_seconds)}
+                onChangeText={(v) => {
+                  const n = Number(v);
+                  updateScene(idx, { duration_seconds: Number.isFinite(n) ? n : 0 });
+                }}
               />
             </View>
-          ) : null}
 
-          {resources.length > 0 ? (
-            <DropdownSelector
-              label="Resource for this Scene"
-              selected={scene.resource_ids[0] ?? ""}
-              placeholder="None (text-only)"
-              options={[
-                { id: "", label: "None (text-only)" },
-                ...resources.map((r) => ({
-                  id: r.resource_id,
-                  label: `[${r.kind.toUpperCase()}] ${r.label || r.resource_id}`,
-                })),
-              ]}
-              onChange={(rid) => selectSceneResource(idx, rid)}
-            />
-          ) : (
-            <Text style={styles.muted}>
-              Add resources above to pick one for this scene.
-            </Text>
-          )}
-        </View>
-      ))}
+            {idx > 0 ? (
+              <View style={styles.scenesHeader}>
+                <Text style={styles.muted}>Use last frame from Scene {idx}</Text>
+                <Switch
+                  value={scene.use_previous_frame}
+                  onValueChange={(val) => updateScene(idx, { use_previous_frame: val })}
+                />
+              </View>
+            ) : null}
+
+            {resources.length > 0 ? (
+              <DropdownSelector
+                label="Resource for this Scene"
+                selected={scene.resource_ids[0] ?? ""}
+                placeholder="None (text-only)"
+                options={[
+                  { id: "", label: "None (text-only)" },
+                  ...resources.map((r) => ({
+                    id: r.resource_id,
+                    label: `[${r.kind.toUpperCase()}] ${r.label || r.resource_id}`,
+                  })),
+                ]}
+                onChange={(rid) => selectSceneResource(idx, rid)}
+              />
+            ) : (
+              <Text style={styles.muted}>
+                Add resources above to pick one for this scene.
+              </Text>
+            )}
+          </View>
+        ))}
       </ScrollView>
 
       <View
@@ -305,6 +321,13 @@ export default function PersonalizedVideoScreen() {
           loading={submitting}
         />
       </View>
+
+      <PromptResourceModal
+        visible={promptModalOpen}
+        defaultLabel={`AI Image ${resources.length + 1}`}
+        onClose={() => setPromptModalOpen(false)}
+        onSave={handleSavePromptResource}
+      />
     </View>
   );
 }
