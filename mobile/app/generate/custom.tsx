@@ -8,6 +8,7 @@ import { AspectRatioSelector } from "../../src/components/AspectRatioSelector";
 import { DropdownSelector } from "../../src/components/DropdownSelector";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { VideoLengthSelector } from "../../src/components/VideoLengthSelector";
+import { loadCustomDraft, saveCustomDraft } from "../../src/services/drafts";
 import { colors, spacing } from "../../src/theme/tokens";
 import type { AspectRatio, CatalogItem, CharacterType } from "../../src/types";
 import { validateCustomVideoBounds } from "../../src/utils/validation";
@@ -42,9 +43,22 @@ export default function CustomVideoScreen() {
   const [minLength, setMinLength] = useState<number>(15);
   const [maxLength, setMaxLength] = useState<number>(30);
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("9:16");
+  const [hydrated, setHydrated] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    loadCustomDraft()
+      .then((draft) => {
+        if (draft) {
+          setCharacterType(draft.characterType);
+          setGenre(draft.genre);
+          setMinLength(draft.minLength);
+          setMaxLength(draft.maxLength);
+          setAspectRatio(draft.aspectRatio);
+        }
+      })
+      .finally(() => setHydrated(true));
+
     api
       .getCatalog()
       .then((cat) => {
@@ -53,6 +67,11 @@ export default function CustomVideoScreen() {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    saveCustomDraft({ characterType, genre, minLength, maxLength, aspectRatio });
+  }, [hydrated, characterType, genre, minLength, maxLength, aspectRatio]);
 
   const handleGenerate = async () => {
     const err = validateCustomVideoBounds(minLength, maxLength);

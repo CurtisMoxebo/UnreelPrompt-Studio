@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../../src/api/client";
 import { PipelineTracker } from "../../src/components/PipelineTracker";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
+import { clearDraftByType } from "../../src/services/drafts";
 import { downloadVideoToDevice } from "../../src/services/localVideos";
 import { colors, radii, spacing } from "../../src/theme/tokens";
 import type { JobStatus } from "../../src/types";
@@ -40,6 +41,7 @@ export default function GenerationProgressScreen() {
           try {
             await downloadVideoToDevice(status.video_id, status.download_url);
             await api.confirmVideoSaved(status.video_id);
+            await clearDraftByType(status.video_type);
             if (active) {
               setSavedLocally(true);
               setSaveMessage("Saved on your device! Temporary cloud copy cleaned up.");

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -23,6 +23,10 @@ import { DropdownSelector } from "../../src/components/DropdownSelector";
 import { DurationSlider } from "../../src/components/DurationSlider";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { PromptResourceModal } from "../../src/components/PromptResourceModal";
+import {
+  loadPersonalizedDraft,
+  savePersonalizedDraft,
+} from "../../src/services/drafts";
 import { colors, radii, spacing } from "../../src/theme/tokens";
 import type {
   AspectRatio,
@@ -42,8 +46,29 @@ export default function PersonalizedVideoScreen() {
     { script: "", duration_seconds: 5, resource_ids: [], use_previous_frame: false },
   ]);
   const [promptModalOpen, setPromptModalOpen] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const [submitLabel, setSubmitLabel] = useState<string>("Generate Video");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    loadPersonalizedDraft()
+      .then((draft) => {
+        if (draft) {
+          setTitle(draft.title ?? "");
+          setAspectRatio(draft.aspectRatio ?? "9:16");
+          setResources(Array.isArray(draft.resources) ? draft.resources : []);
+          if (Array.isArray(draft.scenes) && draft.scenes.length > 0) {
+            setScenes(draft.scenes);
+          }
+        }
+      })
+      .finally(() => setHydrated(true));
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    savePersonalizedDraft({ title, aspectRatio, resources, scenes });
+  }, [hydrated, title, aspectRatio, resources, scenes]);
 
   const addLocalMediaItems = (
     items: Array<{ uri: string; name: string; mimeType: string; kind: ResourceKind }>
