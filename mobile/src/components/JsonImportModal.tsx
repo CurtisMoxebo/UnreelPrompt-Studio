@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import * as Clipboard from "expo-clipboard";
 import { colors, radii, spacing } from "../theme/tokens";
 import type { PersonalizedResourceInput } from "../types";
 import {
@@ -34,12 +35,19 @@ export function JsonImportModal({
   onApply,
 }: Props) {
   const [text, setText] = useState(PERSONALIZED_JSON_TEMPLATE);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (visible && !text.trim()) {
       setText(PERSONALIZED_JSON_TEMPLATE);
     }
   }, [visible, text]);
+
+  const handleCopyTemplate = async () => {
+    await Clipboard.setStringAsync(PERSONALIZED_JSON_TEMPLATE);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   const handleValidate = () => {
     const result = parsePersonalizedJson(text, existingResources);
@@ -76,6 +84,14 @@ export function JsonImportModal({
           </Text>
 
           <View style={styles.toolbar}>
+            <Pressable
+              onPress={handleCopyTemplate}
+              style={styles.toolBtn}
+            >
+              <Text style={styles.toolText}>
+                {copied ? "Copied ✓" : "Copy Template"}
+              </Text>
+            </Pressable>
             <Pressable
               onPress={() => setText(PERSONALIZED_JSON_TEMPLATE)}
               style={styles.toolBtn}
