@@ -25,6 +25,7 @@ import { JsonImportModal } from "../../src/components/JsonImportModal";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { PromptResourceModal } from "../../src/components/PromptResourceModal";
 import {
+  clearPersonalizedDraft,
   loadPersonalizedDraft,
   savePersonalizedDraft,
 } from "../../src/services/drafts";
@@ -186,6 +187,30 @@ export default function PersonalizedVideoScreen() {
     setScenes((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const handleClearForm = () => {
+    Alert.alert("Clear Form", "Remove title, resources, and all scenes?", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Clear All",
+        style: "destructive",
+        onPress: async () => {
+          setTitle("");
+          setAspectRatio("9:16");
+          setResources([]);
+          setScenes([
+            {
+              script: "",
+              duration_seconds: 5,
+              resource_ids: [],
+              use_previous_frame: false,
+            },
+          ]);
+          await clearPersonalizedDraft();
+        },
+      },
+    ]);
+  };
+
   const handleGenerate = async () => {
     const err = validatePersonalizedInput(title, scenes, resources);
     if (err) {
@@ -243,11 +268,20 @@ export default function PersonalizedVideoScreen() {
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
-        <PrimaryButton
-          label="Import from JSON"
-          variant="secondary"
-          onPress={() => setJsonModalOpen(true)}
-        />
+        <View style={styles.row}>
+          <PrimaryButton
+            label="Import JSON"
+            variant="secondary"
+            onPress={() => setJsonModalOpen(true)}
+            style={styles.flex}
+          />
+          <PrimaryButton
+            label="Clear"
+            variant="danger"
+            onPress={handleClearForm}
+            style={styles.clearBtn}
+          />
+        </View>
 
         <View style={styles.field}>
           <Text style={styles.label}>Video Title</Text>
@@ -429,6 +463,7 @@ const styles = StyleSheet.create({
   muted: { color: colors.textMuted, fontSize: 13 },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   flex: { flex: 1 },
+  clearBtn: { paddingHorizontal: spacing.lg },
   scenesHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
