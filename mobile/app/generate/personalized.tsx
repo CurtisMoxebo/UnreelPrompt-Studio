@@ -445,7 +445,12 @@ export default function PersonalizedVideoScreen() {
         onRequestClose={() => setMenuOpen(false)}
       >
         <Pressable style={styles.menuBackdrop} onPress={() => setMenuOpen(false)}>
-          <View style={[styles.menuBox, { top: insets.top + 52 }]}>
+          <View
+            style={[
+              styles.menuBox,
+              { top: Platform.OS === "ios" ? insets.top + 44 : 52 },
+            ]}
+          >
             <Pressable
               style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]}
               onPress={() => {
