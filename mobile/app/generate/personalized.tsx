@@ -39,63 +39,79 @@ export default function PersonalizedVideoScreen() {
     { script: "", duration_seconds: 5, resource_ids: [], use_previous_frame: false },
   ]);
   const [promptModalOpen, setPromptModalOpen] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const uploadAndAddMedia = async (
-    uri: string,
-    name: string,
-    mimeType: string,
-    kind: ResourceKind
+  const uploadBatch = async (
+    items: Array<{ uri: string; name: string; mimeType: string; kind: ResourceKind }>
   ) => {
-    setUploading(true);
+    if (items.length === 0) return;
+    const uploadedResources: PersonalizedResourceInput[] = [];
     try {
-      const uploaded = await api.uploadResource(uri, name, mimeType);
-      setResources((prev) => [
-        ...prev,
-        {
-          resource_id: `res_${Date.now()}_${prev.length + 1}`,
-          kind,
-          label: name,
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        setUploadProgress(
+          items.length > 1 ? `Uploading ${i + 1}/${items.length}...` : "Uploading..."
+        );
+        const uploaded = await api.uploadResource(item.uri, item.name, item.mimeType);
+        uploadedResources.push({
+          resource_id: `res_${Date.now()}_${i + 1}`,
+          kind: item.kind,
+          label: item.name,
           object_key: uploaded.object_key,
-          local_uri: uri,
-        },
-      ]);
+          local_uri: item.uri,
+        });
+      }
+      setResources((prev) => [...prev, ...uploadedResources]);
     } catch (err) {
+      if (uploadedResources.length > 0) {
+        setResources((prev) => [...prev, ...uploadedResources]);
+      }
       Alert.alert("Upload failed", (err as Error).message);
     } finally {
-      setUploading(false);
+      setUploadProgress(null);
     }
   };
 
   const pickPhotoOrVideo = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images", "videos"],
+      allowsMultipleSelection: true,
       quality: 0.85,
     });
-    if (result.canceled || !result.assets[0]) return;
-    const asset = result.assets[0];
-    const kind: ResourceKind = asset.type === "video" ? "video" : "image";
-    const ext = kind === "video" ? "mp4" : "png";
-    const name = asset.fileName || `${kind}_${Date.now()}.${ext}`;
-    const mime = asset.mimeType || (kind === "video" ? "video/mp4" : "image/png");
-    await uploadAndAddMedia(asset.uri, name, mime, kind);
+    if (result.canceled || !result.assets.length) return;
+    const items = result.assets.map((asset, idx) => {
+      const kind: ResourceKind = asset.type === "video" ? "video" : "image";
+      const ext = kind === "video" ? "mp4" : "png";
+      const name = asset.fileName || `${kind}_${Date.now()}_${idx + 1}.${ext}`;
+      const mime = asset.mimeType || (kind === "video" ? "video/mp4" : "image/png");
+      return { uri: asset.uri, name, mimeType: mime, kind };
+    });
+    await uploadBatch(items);
   };
 
   const pickAudioOrFile = async () => {
     const result = await DocumentPicker.getDocumentAsync({
       type: ["audio/*", "image/*", "video/*"],
+      multiple: true,
       copyToCacheDirectory: true,
     });
-    if (result.canceled || !result.assets[0]) return;
-    const asset = result.assets[0];
-    const mime = asset.mimeType || "application/octet-stream";
-    const kind: ResourceKind = mime.startsWith("audio/")
-      ? "audio"
-      : mime.startsWith("video/")
-        ? "video"
-        : "image";
-    await uploadAndAddMedia(asset.uri, asset.name || `media_${Date.now()}`, mime, kind);
+    if (result.canceled || !result.assets.length) return;
+    const items = result.assets.map((asset, idx) => {
+      const mime = asset.mimeType || "application/octet-stream";
+      const kind: ResourceKind = mime.startsWith("audio/")
+        ? "audio"
+        : mime.startsWith("video/")
+          ? "video"
+          : "image";
+      return {
+        uri: asset.uri,
+        name: asset.name || `media_${Date.now()}_${idx + 1}`,
+        mimeType: mime,
+        kind,
+      };
+    });
+    await uploadBatch(items);
   };
 
   const handleAddMedia = () => {
@@ -203,16 +219,16 @@ export default function PersonalizedVideoScreen() {
           <Text style={styles.sectionTitle}>Resources ({resources.length})</Text>
           <View style={styles.row}>
             <PrimaryButton
-              label={uploading ? "Uploading..." : "+ Media"}
+              label={uploadProgress || "+ Media"}
               variant="secondary"
-              loading={uploading}
+              loading={uploadProgress !== null}
               onPress={handleAddMedia}
               style={styles.flex}
             />
             <PrimaryButton
               label="+ Prompt"
               variant="secondary"
-              disabled={uploading}
+              disabled={uploadProgress !== null}
               onPress={() => setPromptModalOpen(true)}
               style={styles.flex}
             />
