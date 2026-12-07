@@ -18,6 +18,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { api } from "../../src/api/client";
 import { AspectRatioSelector } from "../../src/components/AspectRatioSelector";
 import { DropdownSelector } from "../../src/components/DropdownSelector";
+import { DurationSlider } from "../../src/components/DurationSlider";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { PromptResourceModal } from "../../src/components/PromptResourceModal";
 import { colors, radii, spacing } from "../../src/theme/tokens";
@@ -279,18 +280,12 @@ export default function PersonalizedVideoScreen() {
               onChangeText={(txt) => updateScene(idx, { script: txt })}
             />
 
-            <View style={styles.row}>
-              <Text style={styles.muted}>Duration (max {MAX_SCENE_SECONDS}s):</Text>
-              <TextInput
-                style={[styles.input, styles.durInput]}
-                keyboardType="numeric"
-                value={String(scene.duration_seconds)}
-                onChangeText={(v) => {
-                  const n = Number(v);
-                  updateScene(idx, { duration_seconds: Number.isFinite(n) ? n : 0 });
-                }}
-              />
-            </View>
+            <DurationSlider
+              value={scene.duration_seconds}
+              min={1}
+              max={MAX_SCENE_SECONDS}
+              onChange={(val) => updateScene(idx, { duration_seconds: val })}
+            />
 
             {idx > 0 ? (
               <View style={styles.scenesHeader}>
