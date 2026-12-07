@@ -33,7 +33,7 @@ import { MAX_SCENE_SECONDS, validatePersonalizedInput } from "../../src/utils/va
 export default function PersonalizedVideoScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [title, setTitle] = useState("My Personalized Video");
+  const [title, setTitle] = useState("");
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("9:16");
   const [resources, setResources] = useState<PersonalizedResourceInput[]>([]);
   const [scenes, setScenes] = useState<PersonalizedSceneInput[]>([
