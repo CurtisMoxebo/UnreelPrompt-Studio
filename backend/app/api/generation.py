@@ -120,6 +120,37 @@ async def get_job_status(
     return snapshot
 
 
+@router.post("/jobs/{job_id}/retry", status_code=status.HTTP_202_ACCEPTED)
+async def retry_job(
+    job_id: str,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    queue = request.app.state.queue_manager
+    old_job = queue.get_job(job_id)
+    if old_job is None or old_job.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+    if old_job.status != "failed":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only failed jobs can be retried",
+        )
+    try:
+        new_job = queue.enqueue(
+            user_id=current_user.id,
+            video_type=old_job.video_type,
+            payload=dict(old_job.payload),
+            user_ip=_extract_client_ip(request),
+            phone_model=old_job.phone_model,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+    snapshot = queue.get_job_snapshot(new_job.job_id)
+    assert snapshot is not None
+    return snapshot
+
+
 @router.get("/queue")
 async def get_queue_info(
     request: Request,

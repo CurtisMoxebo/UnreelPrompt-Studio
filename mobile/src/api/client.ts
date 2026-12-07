@@ -146,6 +146,9 @@ export const api = {
 
   getJobStatus: (jobId: string) => request<JobStatus>(`/generate/jobs/${jobId}`),
 
+  retryJob: (jobId: string) =>
+    request<JobStatus>(`/generate/jobs/${jobId}/retry`, { method: "POST" }),
+
   listVideos: () => request<VideoRecord[]>("/videos"),
 
   updateVideoTitle: (videoId: string, title: string) =>

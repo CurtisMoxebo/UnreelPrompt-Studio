@@ -133,3 +133,29 @@ def test_personalized_video_with_uploaded_image_and_prompt_resource(client: Test
     assert videos[0]["video_type"] == "personalized_video"
     assert videos[0]["length_seconds"] == 14.0
     assert videos[0]["aspect_ratio"] == "16:9"
+
+
+def test_retry_failed_job_endpoint(client: TestClient) -> None:
+    headers = register_and_get_headers(client, email="retry@example.com", username="retrier")
+    start = client.post(
+        "/generate/custom_video",
+        headers=headers,
+        json={"character_type": "animated", "genre": "comedy"},
+    )
+    assert start.status_code == 202
+    job_id = start.json()["job_id"]
+    _wait_for_job(client, headers, job_id)
+
+    # Cannot retry a completed job
+    bad_retry = client.post(f"/generate/jobs/{job_id}/retry", headers=headers)
+    assert bad_retry.status_code == 400
+
+    # Mark job as failed and verify retry enqueues a fresh job with same payload
+    job = client.app.state.queue_manager.get_job(job_id)
+    job.status = "failed"
+    retried = client.post(f"/generate/jobs/{job_id}/retry", headers=headers)
+    assert retried.status_code == 202
+    new_job_id = retried.json()["job_id"]
+    assert new_job_id != job_id
+    final = _wait_for_job(client, headers, new_job_id)
+    assert final["status"] == "completed"

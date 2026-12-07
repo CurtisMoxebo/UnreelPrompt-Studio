@@ -18,7 +18,25 @@ export default function GenerationProgressScreen() {
   const [job, setJob] = useState<JobStatus | null>(null);
   const [savedLocally, setSavedLocally] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
+  const [retrying, setRetrying] = useState(false);
   const downloadStartedRef = useRef(false);
+
+  const handleRetry = async () => {
+    if (!jobId) return;
+    setRetrying(true);
+    try {
+      const next = await api.retryJob(jobId);
+      downloadStartedRef.current = false;
+      setSavedLocally(false);
+      setSaveMessage("");
+      setJob(next);
+      router.replace({ pathname: "/generate/progress", params: { jobId: next.job_id } });
+    } catch (err) {
+      Alert.alert("Retry failed", (err as Error).message);
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   useEffect(() => {
     if (!jobId) return;
@@ -123,10 +141,19 @@ export default function GenerationProgressScreen() {
           ]}
         >
           {job.status === "failed" ? (
-            <PrimaryButton
-              label="Back to Home"
-              onPress={() => router.replace("/(tabs)")}
-            />
+            <View style={styles.actions}>
+              <PrimaryButton
+                label="Retry"
+                onPress={handleRetry}
+                loading={retrying}
+              />
+              <PrimaryButton
+                label="Back to Home"
+                variant="secondary"
+                disabled={retrying}
+                onPress={() => router.replace("/(tabs)")}
+              />
+            </View>
           ) : (
             <View style={styles.actions}>
               <PrimaryButton
