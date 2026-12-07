@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from "react";
 import {
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -62,8 +65,16 @@ export function VideoModal({
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        style={styles.backdrop}
+      >
+        <ScrollView
+          style={{ flexGrow: 0 }}
+          contentContainerStyle={styles.sheet}
+          keyboardShouldPersistTaps="handled"
+          bounces={false}
+        >
           <View style={styles.topRow}>
             <Text style={styles.heading}>Video Preview</Text>
             <Pressable onPress={onClose} hitSlop={10}>
@@ -149,8 +160,8 @@ export function VideoModal({
               style={styles.actionBtn}
             />
           </View>
-        </View>
-      </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import {
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -205,8 +207,17 @@ export default function PersonalizedVideoScreen() {
   };
 
   return (
-    <View style={styles.root}>
-      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 96 : 0}
+    >
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
         <View style={styles.field}>
           <Text style={styles.label}>Video Title</Text>
           <TextInput
@@ -347,7 +358,7 @@ export default function PersonalizedVideoScreen() {
         onClose={() => setPromptModalOpen(false)}
         onSave={handleSavePromptResource}
       />
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
