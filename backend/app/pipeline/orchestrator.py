@@ -108,7 +108,7 @@ class VideoPipelineOrchestrator:
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_root = Path(tmpdir)
 
-            # Convert any uploaded video resources into reference frame PNGs so LTX-2.5 can condition on them
+            # Convert any uploaded video resources into reference frame PNGs so Kontext/LTX can use them
             for aid, kind in list(asset_kinds.items()):
                 if kind == "video" and aid in asset_keys:
                     local_vid = self.storage.download_file(asset_keys[aid], tmp_root / f"ref_vid_{aid}.mp4")
@@ -120,6 +120,51 @@ class VideoPipelineOrchestrator:
                     temp_keys_to_cleanup.append(ref_png_key)
                     job.add_log(f"Extracted reference frame from video resource '{aid}' -> {ref_png_key}")
 
+            # 2b. Compose dedicated opening keyframes with FLUX.1-Kontext while Flux stays warm in VRAM
+            #     (for clips that start a new camera angle and reference 2+ images)
+            composed_keyframes: dict[int, str] = {}
+            for idx, clip in enumerate(plan.clips):
+                uses_prev = idx > 0 and clip.use_previous_frame
+                if uses_prev:
+                    continue
+                clip_refs = [
+                    asset_keys[aid]
+                    for aid in clip.asset_ids
+                    if aid in asset_keys and asset_kinds.get(aid, "image") == "image"
+                ]
+                # Deduplicate preserving order
+                clip_refs = list(dict.fromkeys(clip_refs))
+                if len(clip_refs) >= 2:
+                    await report(f"Composing opening keyframe for clip {idx + 1}/{total_clips}", 33)
+                    kf_prompt = (
+                        f"Photorealistic opening movie still frame combining the exact subjects, clothing, "
+                        f"and setting from the reference images. "
+                        f"{(plan.style_guide + ' ') if plan.style_guide else ''}"
+                        f"Match this exact shot framing and opening moment: {clip.script[:900]}"
+                    )
+                    kf_key = f"tmp/{job.job_id}/keyframes/clip_{idx:02d}.png"
+                    t_kf = time.monotonic()
+                    try:
+                        out_kf = await self.providers.image.compose_keyframe(
+                            prompt=kf_prompt,
+                            reference_image_keys=clip_refs[:4],
+                            aspect_ratio=plan.aspect_ratio,
+                            output_key=kf_key,
+                            seed=base_seed + 50 + idx,
+                        )
+                        kf_gpu = float(getattr(self.providers.image, "last_execution_seconds", 0.0))
+                        total_gpu_seconds += kf_gpu
+                        composed_keyframes[idx] = out_kf
+                        temp_keys_to_cleanup.append(out_kf)
+                        job.add_log(
+                            f"Composed keyframe for clip {idx + 1} from {len(clip_refs[:4])} refs -> {out_kf} "
+                            f"in {time.monotonic() - t_kf:.2f}s (gpu={kf_gpu:.2f}s)"
+                        )
+                    except Exception as kf_exc:
+                        job.add_log(
+                            f"Keyframe composition skipped for clip {idx + 1} (falling back to primary ref): {kf_exc}"
+                        )
+
             for idx, clip in enumerate(plan.clips):
                 pct = 35 + int((idx / max(1, total_clips)) * 50)
                 await report(
@@ -127,13 +172,16 @@ class VideoPipelineOrchestrator:
                     pct,
                 )
 
-                # Collect ALL image references linked to this clip (not just the first one)
+                # Pick ONE clean frame-0 anchor: composed Kontext keyframe > first image ref
                 ref_keys: list[str] = []
-                for aid in clip.asset_ids:
-                    if aid in asset_keys and asset_kinds.get(aid, "image") == "image":
-                        key_val = asset_keys[aid]
-                        if key_val not in ref_keys:
-                            ref_keys.append(key_val)
+                if idx in composed_keyframes:
+                    ref_keys = [composed_keyframes[idx]]
+                else:
+                    for aid in clip.asset_ids:
+                        if aid in asset_keys and asset_kinds.get(aid, "image") == "image":
+                            key_val = asset_keys[aid]
+                            if key_val not in ref_keys:
+                                ref_keys.append(key_val)
 
                 prev_frame_key: str | None = (
                     last_frame_key if (clip.use_previous_frame and last_frame_key) else None
@@ -147,7 +195,8 @@ class VideoPipelineOrchestrator:
                 clip_key = f"tmp/{job.job_id}/clips/clip_{idx:02d}.mp4"
                 job.add_log(
                     f"Submitting clip {idx + 1}/{total_clips} to video provider "
-                    f"(duration={clip.duration_seconds}s, prev_frame={bool(prev_frame_key)}, refs={len(ref_keys)})"
+                    f"(duration={clip.duration_seconds}s, prev_frame={bool(prev_frame_key)}, "
+                    f"keyframe={idx in composed_keyframes}, refs={len(ref_keys)})"
                 )
                 t_clip = time.monotonic()
                 out_key = await self.providers.video.generate_clip(

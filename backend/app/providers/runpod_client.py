@@ -101,6 +101,28 @@ class RunPodImageProvider(ImageProvider):
         self.last_execution_seconds = exec_sec
         return str(output.get("output_key", output_key))
 
+    async def compose_keyframe(
+        self,
+        *,
+        prompt: str,
+        reference_image_keys: list[str],
+        aspect_ratio: str,
+        output_key: str,
+        seed: int = 42,
+    ) -> str:
+        output, exec_sec = await self._client.run_and_wait(
+            {
+                "task": "compose_keyframe",
+                "prompt": prompt,
+                "reference_image_keys": reference_image_keys,
+                "aspect_ratio": aspect_ratio,
+                "output_key": output_key,
+                "seed": seed,
+            }
+        )
+        self.last_execution_seconds = exec_sec
+        return str(output.get("output_key", output_key))
+
 
 class RunPodVideoProvider(VideoProvider):
     def __init__(self, settings: Settings) -> None:

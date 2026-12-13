@@ -92,6 +92,21 @@ class MockImageProvider(ImageProvider):
         self.last_execution_seconds = 1.5
         return output_key
 
+    async def compose_keyframe(
+        self,
+        *,
+        prompt: str,
+        reference_image_keys: list[str],
+        aspect_ratio: str,
+        output_key: str,
+        seed: int = 42,
+    ) -> str:
+        if self.delay_seconds > 0:
+            await asyncio.sleep(self.delay_seconds)
+        self.storage.upload_bytes(TINY_PNG, output_key, content_type="image/png")
+        self.last_execution_seconds = 1.5
+        return output_key
+
 
 class MockVideoProvider(VideoProvider):
     def __init__(self, storage: StorageProvider, delay_seconds: float = 0.0) -> None:

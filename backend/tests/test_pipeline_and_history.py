@@ -127,7 +127,8 @@ def test_personalized_video_with_uploaded_image_and_prompt_resource(client: Test
     assert start.status_code == 202
     final = _wait_for_job(client, headers, start.json()["job_id"])
     assert final["status"] == "completed", final
-    assert any("prev_frame=True, refs=2" in line for line in final["logs"])
+    assert any("Composed keyframe for clip 1 from 2 refs" in line for line in final["logs"])
+    assert any("prev_frame=True, keyframe=False, refs=2" in line for line in final["logs"])
 
     videos = client.get("/videos", headers=headers).json()
     assert len(videos) == 1

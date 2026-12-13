@@ -58,6 +58,22 @@ class ImageProvider(ABC):
     ) -> str:
         ...
 
+    async def compose_keyframe(
+        self,
+        *,
+        prompt: str,
+        reference_image_keys: list[str],
+        aspect_ratio: str,
+        output_key: str,
+        seed: int = 42,
+    ) -> str:
+        return await self.generate_image(
+            prompt=prompt,
+            aspect_ratio=aspect_ratio,
+            output_key=output_key,
+            seed=seed,
+        )
+
 
 class VideoProvider(ABC):
     last_execution_seconds: float = 0.0
