@@ -19,6 +19,7 @@ from workflows.base import (  # noqa: E402
     seconds_to_ltx_frames,
 )
 from workflows.flux_image import build_flux_image_workflow  # noqa: E402
+from workflows.flux_kontext import build_flux_kontext_workflow  # noqa: E402
 from workflows.ltx25_clip import build_ltx25_clip_workflow  # noqa: E402
 
 
@@ -58,6 +59,23 @@ def test_flux_workflow_structure() -> None:
     assert wf["7"]["inputs"]["height"] == 768
     assert wf["8"]["inputs"]["seed"] == 7
     assert wf["8"]["inputs"]["steps"] == 20
+
+
+def test_flux_kontext_keyframe_workflow_chains_multiple_references() -> None:
+    wf = build_flux_kontext_workflow(
+        "Over-the-shoulder medium wide shot of Ethan and Sarah in the bathroom",
+        reference_image_names=["ethan.png", "sarah.png", "bathroom.png"],
+        aspect_ratio="9:16",
+        seed=99,
+    )
+    assert wf["1"]["inputs"]["unet_name"] == "flux1-dev-kontext_fp8_scaled.safetensors"
+    ref_nodes = [n for n in wf.values() if n["class_type"] == "ReferenceLatent"]
+    scale_nodes = [n for n in wf.values() if n["class_type"] == "FluxKontextImageScale"]
+    assert len(ref_nodes) == 3
+    assert len(scale_nodes) == 3
+    assert wf["7"]["inputs"]["width"] == 768
+    assert wf["7"]["inputs"]["height"] == 1280
+    assert wf["8"]["inputs"]["seed"] == 99
 
 
 def test_ltx25_workflow_text_and_image_modes() -> None:

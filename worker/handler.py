@@ -9,6 +9,7 @@ from typing import Any, Callable
 from comfy_client import ComfyClient
 from storage import WorkerStorage
 from workflows.flux_image import build_flux_image_workflow
+from workflows.flux_kontext import build_flux_kontext_workflow
 from workflows.ltx25_clip import build_ltx25_clip_workflow
 
 TaskHandler = Callable[[dict[str, Any], ComfyClient, WorkerStorage], dict[str, Any]]
@@ -39,6 +40,36 @@ def handle_generate_image(
     output_key = payload["output_key"]
     storage.upload_file(outputs[0], output_key, content_type="image/png")
     return {"output_key": output_key, "task": "generate_image"}
+
+
+@register_task("compose_keyframe")
+def handle_compose_keyframe(
+    payload: dict[str, Any], comfy: ComfyClient, storage: WorkerStorage
+) -> dict[str, Any]:
+    ref_keys: list[str] = list(payload.get("reference_image_keys") or [])
+    if not ref_keys:
+        raise ValueError("compose_keyframe requires at least one reference_image_key")
+
+    ref_names: list[str] = []
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_root = Path(tmpdir)
+        for idx, key in enumerate(ref_keys[:4]):
+            local_ref = storage.download_file(key, tmp_root / f"kref_{idx}_{Path(key).name}")
+            ref_names.append(comfy.upload_input_file(local_ref))
+
+        workflow = build_flux_kontext_workflow(
+            prompt=payload["prompt"],
+            reference_image_names=ref_names,
+            aspect_ratio=payload.get("aspect_ratio", "9:16"),
+            seed=int(payload.get("seed", 42)),
+            steps=int(payload.get("steps", 20)),
+        )
+        outputs = comfy.execute_workflow(workflow, timeout_seconds=360)
+        if not outputs:
+            raise RuntimeError("FLUX.1-Kontext workflow produced no output keyframe")
+        output_key = payload["output_key"]
+        storage.upload_file(outputs[0], output_key, content_type="image/png")
+        return {"output_key": output_key, "task": "compose_keyframe"}
 
 
 @register_task("generate_video")

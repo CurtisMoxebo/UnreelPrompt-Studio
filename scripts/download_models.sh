@@ -111,6 +111,11 @@ download_to_path "Comfy-Org/Flux-1-Krea-Dev" \
   "split_files/diffusion_models/flux1-krea-dev_fp8_scaled.safetensors" \
   "${MODELS_ROOT}/diffusion_models/flux1-krea-dev_fp8_scaled.safetensors"
 
+# FLUX.1-Kontext-dev for multi-reference clip keyframe composition (~11.9 GB)
+download_to_path "Comfy-Org/Flux-1-Kontext-Dev" \
+  "split_files/diffusion_models/flux1-dev-kontext_fp8_scaled.safetensors" \
+  "${MODELS_ROOT}/diffusion_models/flux1-dev-kontext_fp8_scaled.safetensors"
+
 # Text encoders: T5-XXL fp8 scaled (~5.16 GB) + CLIP-L (~0.24 GB)
 download_to_path "comfyanonymous/flux_text_encoders" \
   "t5xxl_fp8_e4m3fn_scaled.safetensors" \
