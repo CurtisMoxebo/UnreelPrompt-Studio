@@ -59,9 +59,9 @@ def handle_generate_video(
         if prev_frame_key:
             local_prev = storage.download_file(prev_frame_key, tmp_root / f"prev_{Path(prev_frame_key).name}")
             prev_frame_name = comfy.upload_input_file(local_prev)
-
-        for idx, ref_key in enumerate(raw_ref_keys):
-            local_ref = storage.download_file(ref_key, tmp_root / f"ref_{idx}_{Path(ref_key).name}")
+        elif raw_ref_keys:
+            first_ref_key = raw_ref_keys[0]
+            local_ref = storage.download_file(first_ref_key, tmp_root / f"ref_0_{Path(first_ref_key).name}")
             ref_image_names.append(comfy.upload_input_file(local_ref))
 
         workflow = build_ltx25_clip_workflow(

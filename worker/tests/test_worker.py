@@ -65,12 +65,12 @@ def test_ltx25_workflow_text_and_image_modes() -> None:
     assert "8" not in t2v
     assert t2v["7"]["inputs"]["width"] == 544
     assert t2v["7"]["inputs"]["height"] == 960
-    # 2x spatial upscaler enabled by default
+    # 2x spatial upscaler feeds VAEDecodeTiled directly; Stage 1 audio_latent is preserved untouched
     assert t2v["19"]["class_type"] == "LatentUpscaleModelLoader"
     assert t2v["20"]["class_type"] == "LTXVLatentUpsampler"
-    assert t2v["22"]["class_type"] == "KSampler"
     assert t2v["14"]["class_type"] == "VAEDecodeTiled"
-    assert t2v["14"]["inputs"]["samples"] == ["23", 0]
+    assert t2v["14"]["inputs"]["samples"] == ["20", 0]
+    assert t2v["15"]["inputs"]["samples"] == ["13", 1]
     assert t2v["16"]["class_type"] == "CreateVideo"
     assert t2v["17"]["class_type"] == "SaveVideo"
 
@@ -81,13 +81,11 @@ def test_ltx25_workflow_text_and_image_modes() -> None:
         reference_image_names=["hero.png", "office.png"],
         previous_frame_name="prev_last.png",
     )
-    # Previous frame locks frame 0 at 0.95 strength; extra refs attach via LTXVAddGuide + LTXVCropGuides
+    # Previous frame locks frame 0 at 0.95 strength with NO conflicting frame-0 LTXVAddGuide nodes
     assert i2v["8"]["inputs"]["image"] == "prev_last.png"
     assert i2v["9"]["class_type"] == "LTXVImgToVideo"
     assert i2v["9"]["inputs"]["strength"] == 0.95
-    guide_nodes = [n for n in i2v.values() if n["class_type"] == "LTXVAddGuide"]
-    assert len(guide_nodes) == 2
-    assert i2v["18"]["class_type"] == "LTXVCropGuides"
+    assert all(n["class_type"] != "LTXVAddGuide" for n in i2v.values())
 
 
 def test_dispatch_job_routes_generate_image_and_video(tmp_path: Path) -> None:

@@ -1,4 +1,4 @@
-"""LTX-2.5 distilled (int8) 2-stage Full HD joint video + audio ComfyUI workflow builder."""
+"""LTX-2.5 distilled (int8) 2x Full HD joint video + audio ComfyUI workflow builder."""
 
 from __future__ import annotations
 
@@ -32,17 +32,23 @@ def build_ltx25_clip_workflow(
     negative_prompt: str = DEFAULT_NEGATIVE_PROMPT,
     filename_prefix: str = "unreel_clip",
 ) -> dict[str, Any]:
-    """Build a 2-stage LTX-2.5 ComfyUI workflow with optional multi-reference & previous-frame guides."""
+    """Build an LTX-2.5 ComfyUI workflow with a single clean frame-0 anchor and 2x spatial upscaling.
+
+    Important design invariants:
+    - Never stack multiple images on frame_idx=0 (causes identity morphing and fights previous_frame).
+    - Never re-noise Stage 1's audio_latent during spatial upscaling (preserves crisp synced audio).
+    """
     width, height = resolve_video_dimensions(aspect_ratio)
     num_frames = seconds_to_ltx_frames(duration_seconds, fps=fps)
 
-    # Normalize reference image list (supports both legacy single reference_image_name and list)
-    all_refs: list[str] = []
-    for name in reference_image_names or []:
-        if name and name not in all_refs:
-            all_refs.append(name)
-    if reference_image_name and reference_image_name not in all_refs:
-        all_refs.insert(0, reference_image_name)
+    # Choose ONE clean frame-0 anchor: previous clip's last frame (0.95) > first reference image (0.85)
+    primary_image: str | None = previous_frame_name
+    if not primary_image:
+        if reference_image_names:
+            primary_image = next((n for n in reference_image_names if n), None)
+        if not primary_image:
+            primary_image = reference_image_name
+    primary_strength = 0.95 if previous_frame_name else 0.85
 
     workflow: dict[str, Any] = {
         "1": {
@@ -90,15 +96,6 @@ def build_ltx25_clip_workflow(
     neg_ref: list[Any] = ["6", 0]
     latent_source: list[Any] = ["7", 0]
 
-    # Determine primary frame-0 anchor (previous_frame takes priority at high strength for seamless cuts)
-    primary_image: str | None = previous_frame_name or (all_refs[0] if all_refs else None)
-    primary_strength = 0.95 if previous_frame_name else 0.85
-    extra_guides: list[str] = (
-        [r for r in all_refs if r != previous_frame_name][:3]
-        if previous_frame_name
-        else all_refs[1:4]
-    )
-
     if primary_image:
         workflow["8"] = {
             "class_type": "LoadImage",
@@ -122,36 +119,7 @@ def build_ltx25_clip_workflow(
         neg_ref = ["9", 1]
         latent_source = ["9", 2]
 
-    # Attach additional character/location reference images via LTXVAddGuide
-    has_guides = False
-    next_id = 30
-    guide_strength = 0.55 if previous_frame_name else 0.65
-    for guide_img in extra_guides:
-        load_id = str(next_id)
-        guide_id = str(next_id + 1)
-        next_id += 2
-        workflow[load_id] = {
-            "class_type": "LoadImage",
-            "inputs": {"image": guide_img},
-        }
-        workflow[guide_id] = {
-            "class_type": "LTXVAddGuide",
-            "inputs": {
-                "positive": pos_ref,
-                "negative": neg_ref,
-                "vae": ["3", 0],
-                "latent": latent_source,
-                "image": [load_id, 0],
-                "frame_idx": 0,
-                "strength": guide_strength,
-            },
-        }
-        pos_ref = [guide_id, 0]
-        neg_ref = [guide_id, 1]
-        latent_source = [guide_id, 2]
-        has_guides = True
-
-    # Stage 1: Base resolution video + audio sampling
+    # Stage 1: Base resolution joint video + audio sampling
     workflow.update(
         {
             "10": {
@@ -193,24 +161,10 @@ def build_ltx25_clip_workflow(
     )
 
     video_latent_ref: list[Any] = ["13", 0]
+    # Always preserve Stage 1's clean audio_latent directly without re-noising
     audio_latent_ref: list[Any] = ["13", 1]
-    stage2_pos = pos_ref
-    stage2_neg = neg_ref
 
-    if has_guides:
-        workflow["18"] = {
-            "class_type": "LTXVCropGuides",
-            "inputs": {
-                "positive": pos_ref,
-                "negative": neg_ref,
-                "latent": video_latent_ref,
-            },
-        }
-        stage2_pos = ["18", 0]
-        stage2_neg = ["18", 1]
-        video_latent_ref = ["18", 2]
-
-    # Stage 2: 2x Latent Spatial Upscaler (544x960 -> 1088x1920) + 3-step refinement
+    # Stage 2: 2x Learned Latent Spatial Upscaler (544x960 -> 1088x1920) on video only
     if enable_upscale:
         workflow.update(
             {
@@ -226,38 +180,11 @@ def build_ltx25_clip_workflow(
                         "vae": ["3", 0],
                     },
                 },
-                "21": {
-                    "class_type": "LTXVConcatAVLatent",
-                    "inputs": {
-                        "video_latent": ["20", 0],
-                        "audio_latent": audio_latent_ref,
-                    },
-                },
-                "22": {
-                    "class_type": "KSampler",
-                    "inputs": {
-                        "seed": seed + 1,
-                        "steps": 3,
-                        "cfg": 1.0,
-                        "sampler_name": "euler",
-                        "scheduler": "simple",
-                        "denoise": 0.35,
-                        "model": ["1", 0],
-                        "positive": stage2_pos,
-                        "negative": stage2_neg,
-                        "latent_image": ["21", 0],
-                    },
-                },
-                "23": {
-                    "class_type": "LTXVSeparateAVLatent",
-                    "inputs": {"av_latent": ["22", 0]},
-                },
             }
         )
-        video_latent_ref = ["23", 0]
-        audio_latent_ref = ["23", 1]
+        video_latent_ref = ["20", 0]
 
-    # Decode video (tiled for VRAM safety at Full HD) + audio, mux & save
+    # Decode video (tiled for VRAM safety at Full HD) + untouched Stage 1 audio, mux & save
     workflow.update(
         {
             "14": {
