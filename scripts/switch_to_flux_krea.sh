@@ -8,10 +8,16 @@
 set -euo pipefail
 
 MODELS_ROOT="${MODELS_ROOT:-/workspace/models}"
+# Keep HF download cache off /workspace so it never doubles disk usage on the network volume
+export HF_HOME="/tmp/hf_cache"
 mkdir -p \
   "${MODELS_ROOT}/diffusion_models" \
   "${MODELS_ROOT}/text_encoders" \
-  "${MODELS_ROOT}/vae"
+  "${MODELS_ROOT}/vae" \
+  "${HF_HOME}"
+
+# Clean any leftover HF cache on /workspace
+rm -rf /workspace/.cache/huggingface "${MODELS_ROOT}/.cache" || true
 
 # Free 17.2 GB first by removing the old Flux.1-schnell checkpoint
 OLD_CKPT="${MODELS_ROOT}/checkpoints/flux1-schnell-fp8.safetensors"
@@ -41,6 +47,7 @@ cached = hf_hub_download(
     token=os.environ.get("HF_TOKEN") or None,
 )
 shutil.copyfile(cached, target_path)
+os.remove(cached)
 print(f"    Saved -> {target_path}")
 PY
 }

@@ -17,12 +17,14 @@ if [[ -z "${HF_TOKEN:-}" ]]; then
 fi
 
 MODELS_ROOT="${MODELS_ROOT:-/workspace/models}"
+export HF_HOME="/tmp/hf_cache"
 mkdir -p \
   "${MODELS_ROOT}/diffusion_models" \
   "${MODELS_ROOT}/text_encoders" \
   "${MODELS_ROOT}/vae" \
   "${MODELS_ROOT}/latent_upscale_models" \
-  "${MODELS_ROOT}/checkpoints"
+  "${MODELS_ROOT}/checkpoints" \
+  "${HF_HOME}"
 
 PYTHON_BIN="$(command -v python3.13 || command -v python3.12 || command -v python3.11 || command -v python3)"
 "${PYTHON_BIN}" -m pip install -q --upgrade huggingface_hub
