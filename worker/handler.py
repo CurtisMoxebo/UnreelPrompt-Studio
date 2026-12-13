@@ -45,12 +45,24 @@ def handle_generate_image(
 def handle_generate_video(
     payload: dict[str, Any], comfy: ComfyClient, storage: WorkerStorage
 ) -> dict[str, Any]:
-    ref_image_name: str | None = None
-    ref_key = payload.get("reference_image_key")
+    prev_frame_name: str | None = None
+    ref_image_names: list[str] = []
+
+    prev_frame_key = payload.get("previous_frame_key")
+    raw_ref_keys: list[str] = list(payload.get("reference_image_keys") or [])
+    legacy_ref_key = payload.get("reference_image_key")
+    if legacy_ref_key and legacy_ref_key not in raw_ref_keys:
+        raw_ref_keys.insert(0, legacy_ref_key)
+
     with tempfile.TemporaryDirectory() as tmpdir:
-        if ref_key:
-            local_ref = storage.download_file(ref_key, Path(tmpdir) / Path(ref_key).name)
-            ref_image_name = comfy.upload_input_file(local_ref)
+        tmp_root = Path(tmpdir)
+        if prev_frame_key:
+            local_prev = storage.download_file(prev_frame_key, tmp_root / f"prev_{Path(prev_frame_key).name}")
+            prev_frame_name = comfy.upload_input_file(local_prev)
+
+        for idx, ref_key in enumerate(raw_ref_keys):
+            local_ref = storage.download_file(ref_key, tmp_root / f"ref_{idx}_{Path(ref_key).name}")
+            ref_image_names.append(comfy.upload_input_file(local_ref))
 
         workflow = build_ltx25_clip_workflow(
             prompt=payload["prompt"],
@@ -59,7 +71,9 @@ def handle_generate_video(
             fps=int(payload.get("fps", 24)),
             seed=int(payload.get("seed", 42)),
             steps=int(payload.get("steps", 8)),
-            reference_image_name=ref_image_name,
+            reference_image_names=ref_image_names,
+            previous_frame_name=prev_frame_name,
+            enable_upscale=bool(payload.get("enable_upscale", True)),
         )
         outputs = comfy.execute_workflow(workflow, timeout_seconds=1150)
         if not outputs:
