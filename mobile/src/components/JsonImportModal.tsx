@@ -13,6 +13,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
+import { File as ExpoFile } from "expo-file-system";
 import * as FileSystem from "expo-file-system/legacy";
 import { colors, radii, spacing } from "../theme/tokens";
 import type { PersonalizedResourceInput } from "../types";
@@ -72,7 +73,40 @@ export function JsonImportModal({
         copyToCacheDirectory: true,
       });
       if (result.canceled || !result.assets.length) return;
-      const content = await FileSystem.readAsStringAsync(result.assets[0].uri);
+      const uri = result.assets[0].uri;
+
+      let content: string | null = null;
+      let lastErr: unknown = null;
+
+      try {
+        content = await new ExpoFile(uri).text();
+      } catch (e) {
+        lastErr = e;
+      }
+
+      if (content === null) {
+        try {
+          content = await FileSystem.readAsStringAsync(uri, {
+            encoding: FileSystem.EncodingType.UTF8,
+          });
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+
+      if (content === null) {
+        try {
+          const resp = await fetch(uri);
+          content = await resp.text();
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+
+      if (content === null) {
+        throw lastErr instanceof Error ? lastErr : new Error("Unable to read selected file");
+      }
+
       replaceEditorText(content);
     } catch (err) {
       Alert.alert("Could not read file", (err as Error).message);
