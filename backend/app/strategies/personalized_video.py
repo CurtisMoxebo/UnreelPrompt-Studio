@@ -28,6 +28,7 @@ class PersonalizedVideoStrategy(VideoGenerationStrategy):
 
         assets_to_generate: list[AssetSpec] = []
         preexisting_assets: dict[str, str] = {}
+        preexisting_asset_kinds: dict[str, str] = {}
 
         for res in payload.resources:
             if res.kind == "prompt":
@@ -40,6 +41,7 @@ class PersonalizedVideoStrategy(VideoGenerationStrategy):
                 )
             elif res.object_key:
                 preexisting_assets[res.resource_id] = res.object_key
+                preexisting_asset_kinds[res.resource_id] = res.kind
 
         clips = [
             ClipSpec(
@@ -56,7 +58,9 @@ class PersonalizedVideoStrategy(VideoGenerationStrategy):
             title=payload.title,
             video_type=self.name,
             aspect_ratio=payload.aspect_ratio,
+            style_guide=payload.style_guide.strip(),
             assets_to_generate=assets_to_generate,
             preexisting_assets=preexisting_assets,
+            preexisting_asset_kinds=preexisting_asset_kinds,
             clips=clips,
         )

@@ -17,8 +17,10 @@ class ExecutionPlan:
     title: str
     video_type: str
     aspect_ratio: str
+    style_guide: str = ""
     assets_to_generate: list[AssetSpec] = field(default_factory=list)
     preexisting_assets: dict[str, str] = field(default_factory=dict)  # asset_id -> r2 object_key
+    preexisting_asset_kinds: dict[str, str] = field(default_factory=dict)  # asset_id -> kind
     clips: list[ClipSpec] = field(default_factory=list)
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tempfile
 import time
+import zlib
 from pathlib import Path
 from typing import Callable
 
@@ -65,7 +66,9 @@ class VideoPipelineOrchestrator:
 
         temp_keys_to_cleanup: list[str] = []
         asset_keys: dict[str, str] = dict(plan.preexisting_assets)
+        asset_kinds: dict[str, str] = dict(plan.preexisting_asset_kinds)
         total_gpu_seconds = 0.0
+        base_seed = (zlib.crc32(job.job_id.encode("utf-8")) % 100000) + 1000
 
         # 2. Generate reference images (characters, locations, prompt resources)
         job.set_step("assets", "in_progress")
@@ -75,15 +78,19 @@ class VideoPipelineOrchestrator:
             await report(f"Generating reference image {idx + 1}/{total_assets} ({asset.kind})", pct)
             key = f"tmp/{job.job_id}/assets/{asset.asset_id}.png"
             t_img = time.monotonic()
+            asset_prompt = (
+                f"{plan.style_guide}\n\n{asset.prompt}" if plan.style_guide else asset.prompt
+            )
             generated_key = await self.providers.image.generate_image(
-                prompt=asset.prompt,
+                prompt=asset_prompt,
                 aspect_ratio=plan.aspect_ratio,
                 output_key=key,
-                seed=100 + idx,
+                seed=base_seed + idx,
             )
             img_gpu_sec = float(getattr(self.providers.image, "last_execution_seconds", 0.0))
             total_gpu_seconds += img_gpu_sec
             asset_keys[asset.asset_id] = generated_key
+            asset_kinds[asset.asset_id] = "image"
             temp_keys_to_cleanup.append(generated_key)
             job.add_log(
                 f"Generated asset '{asset.asset_id}' ({asset.kind}) -> {generated_key} "
@@ -92,7 +99,7 @@ class VideoPipelineOrchestrator:
         job.set_step("assets", "done")
         job.progress_percent = 35
 
-        # 3. Generate each clip (<= 10s), carrying last frame forward when requested
+        # 3. Generate each clip (<= 10s), carrying last frame forward AND preserving multi-reference guides
         job.set_step("clips", "in_progress")
         total_clips = len(plan.clips)
         clip_local_paths: list[Path] = []
@@ -100,6 +107,19 @@ class VideoPipelineOrchestrator:
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_root = Path(tmpdir)
+
+            # Convert any uploaded video resources into reference frame PNGs so LTX-2.5 can condition on them
+            for aid, kind in list(asset_kinds.items()):
+                if kind == "video" and aid in asset_keys:
+                    local_vid = self.storage.download_file(asset_keys[aid], tmp_root / f"ref_vid_{aid}.mp4")
+                    ref_png = self.stitcher.extract_first_frame(local_vid, tmp_root / f"ref_vid_{aid}.png")
+                    ref_png_key = f"tmp/{job.job_id}/assets/{aid}_frame.png"
+                    self.storage.upload_file(ref_png, ref_png_key, content_type="image/png")
+                    asset_keys[aid] = ref_png_key
+                    asset_kinds[aid] = "image"
+                    temp_keys_to_cleanup.append(ref_png_key)
+                    job.add_log(f"Extracted reference frame from video resource '{aid}' -> {ref_png_key}")
+
             for idx, clip in enumerate(plan.clips):
                 pct = 35 + int((idx / max(1, total_clips)) * 50)
                 await report(
@@ -107,29 +127,37 @@ class VideoPipelineOrchestrator:
                     pct,
                 )
 
-                # Choose reference image: previous clip's last frame if requested, else first linked asset
-                ref_key: str | None = None
-                if clip.use_previous_frame and last_frame_key:
-                    ref_key = last_frame_key
-                elif clip.asset_ids:
-                    for aid in clip.asset_ids:
-                        if aid in asset_keys:
-                            ref_key = asset_keys[aid]
-                            break
+                # Collect ALL image references linked to this clip (not just the first one)
+                ref_keys: list[str] = []
+                for aid in clip.asset_ids:
+                    if aid in asset_keys and asset_kinds.get(aid, "image") == "image":
+                        key_val = asset_keys[aid]
+                        if key_val not in ref_keys:
+                            ref_keys.append(key_val)
+
+                prev_frame_key: str | None = (
+                    last_frame_key if (clip.use_previous_frame and last_frame_key) else None
+                )
+
+                # Prepend Style & Voice Bible so visual style, characters, and voices stay consistent
+                clip_prompt = (
+                    f"{plan.style_guide}\n\n{clip.script}" if plan.style_guide else clip.script
+                )
 
                 clip_key = f"tmp/{job.job_id}/clips/clip_{idx:02d}.mp4"
                 job.add_log(
                     f"Submitting clip {idx + 1}/{total_clips} to video provider "
-                    f"(duration={clip.duration_seconds}s, ref={ref_key or 'none'})"
+                    f"(duration={clip.duration_seconds}s, prev_frame={bool(prev_frame_key)}, refs={len(ref_keys)})"
                 )
                 t_clip = time.monotonic()
                 out_key = await self.providers.video.generate_clip(
-                    prompt=clip.script,
+                    prompt=clip_prompt,
                     duration_seconds=clip.duration_seconds,
                     aspect_ratio=plan.aspect_ratio,
                     output_key=clip_key,
-                    reference_image_key=ref_key,
-                    seed=200 + idx,
+                    reference_image_keys=ref_keys,
+                    previous_frame_key=prev_frame_key,
+                    seed=base_seed + 100 + idx,
                 )
                 clip_gpu_sec = float(getattr(self.providers.video, "last_execution_seconds", 0.0))
                 total_gpu_seconds += clip_gpu_sec

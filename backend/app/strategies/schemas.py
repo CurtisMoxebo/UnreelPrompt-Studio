@@ -79,6 +79,7 @@ class PersonalizedClipInput(BaseModel):
 class PersonalizedVideoPayload(BaseModel):
     title: str = Field(default="My Personalized Video", min_length=1, max_length=255)
     aspect_ratio: AspectRatio = "9:16"
+    style_guide: str = Field(default="", max_length=3000)
     resources: list[PersonalizedResource] = Field(default_factory=list)
     clips: list[PersonalizedClipInput] = Field(min_length=1, max_length=60)
     phone_model: str = Field(default="Unknown Device", max_length=128)

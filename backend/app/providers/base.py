@@ -27,6 +27,7 @@ class ScriptPlan:
     title: str
     assets: list[AssetSpec]
     clips: list[ClipSpec]
+    style_guide: str = ""
 
 
 class ScriptProvider(ABC):
@@ -70,6 +71,8 @@ class VideoProvider(ABC):
         aspect_ratio: str,
         output_key: str,
         reference_image_key: str | None = None,
+        reference_image_keys: list[str] | None = None,
+        previous_frame_key: str | None = None,
         seed: int = 42,
     ) -> str:
         ...

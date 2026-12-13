@@ -115,6 +115,8 @@ class RunPodVideoProvider(VideoProvider):
         aspect_ratio: str,
         output_key: str,
         reference_image_key: str | None = None,
+        reference_image_keys: list[str] | None = None,
+        previous_frame_key: str | None = None,
         seed: int = 42,
     ) -> str:
         payload: dict[str, Any] = {
@@ -124,9 +126,15 @@ class RunPodVideoProvider(VideoProvider):
             "aspect_ratio": aspect_ratio,
             "output_key": output_key,
             "seed": seed,
+            "enable_upscale": True,
         }
-        if reference_image_key:
-            payload["reference_image_key"] = reference_image_key
+        refs = list(reference_image_keys or [])
+        if reference_image_key and reference_image_key not in refs:
+            refs.insert(0, reference_image_key)
+        if refs:
+            payload["reference_image_keys"] = refs
+        if previous_frame_key:
+            payload["previous_frame_key"] = previous_frame_key
         output, exec_sec = await self._client.run_and_wait(payload)
         self.last_execution_seconds = exec_sec
         return str(output.get("output_key", output_key))

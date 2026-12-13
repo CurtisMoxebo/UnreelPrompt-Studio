@@ -106,6 +106,8 @@ class MockVideoProvider(VideoProvider):
         aspect_ratio: str,
         output_key: str,
         reference_image_key: str | None = None,
+        reference_image_keys: list[str] | None = None,
+        previous_frame_key: str | None = None,
         seed: int = 42,
     ) -> str:
         if self.delay_seconds > 0:

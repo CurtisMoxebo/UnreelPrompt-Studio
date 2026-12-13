@@ -12,6 +12,7 @@ SCRIPT_SYSTEM_PROMPT = """You are a short-form viral video director for social m
 Given a genre, character style, aspect ratio, and target duration range, return STRICT JSON ONLY (no markdown fences) with this exact schema:
 {
   "title": "Catchy short title (max 80 chars)",
+  "style_guide": "Consistent visual style, lighting, color palette, camera look, and exact voice timbre/accent for every speaking character",
   "assets": [
     {"asset_id": "char_1", "kind": "character", "prompt": "Detailed visual description for image generation"},
     {"asset_id": "loc_1", "kind": "location", "prompt": "Detailed visual description of the setting"}
@@ -89,4 +90,5 @@ def parse_script_plan(raw_text: str, min_length: int, max_length: int) -> Script
         title=str(data.get("title") or "Untitled AI Video")[:255],
         assets=assets,
         clips=clips,
+        style_guide=str(data.get("style_guide") or "").strip()[:3000],
     )

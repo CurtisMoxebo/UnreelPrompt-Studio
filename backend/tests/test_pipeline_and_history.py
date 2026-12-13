@@ -112,20 +112,22 @@ def test_personalized_video_with_uploaded_image_and_prompt_resource(client: Test
         json={
             "title": "City Chase",
             "aspect_ratio": "16:9",
+            "style_guide": "Neo-noir rain lighting; hero speaks in a calm baritone voice.",
             "phone_model": "Pixel 9",
             "resources": [
                 {"resource_id": "img_1", "kind": "image", "label": "Hero", "object_key": uploaded_key},
                 {"resource_id": "bg_1", "kind": "prompt", "label": "City", "prompt": "Neon rainy street at night"},
             ],
             "clips": [
-                {"script": "Hero sprints down neon alley.", "duration_seconds": 6, "resource_ids": ["img_1"], "use_previous_frame": False},
-                {"script": "Hero leaps over a puddle.", "duration_seconds": 8, "resource_ids": ["bg_1"], "use_previous_frame": True},
+                {"script": "Hero sprints down neon alley.", "duration_seconds": 6, "resource_ids": ["img_1", "bg_1"], "use_previous_frame": False},
+                {"script": "Hero leaps over a puddle.", "duration_seconds": 8, "resource_ids": ["img_1", "bg_1"], "use_previous_frame": True},
             ],
         },
     )
     assert start.status_code == 202
     final = _wait_for_job(client, headers, start.json()["job_id"])
     assert final["status"] == "completed", final
+    assert any("prev_frame=True, refs=2" in line for line in final["logs"])
 
     videos = client.get("/videos", headers=headers).json()
     assert len(videos) == 1
