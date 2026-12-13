@@ -2,8 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type {
   AspectRatio,
   CharacterType,
+  PersonalizedClipInput,
   PersonalizedResourceInput,
-  PersonalizedSceneInput,
 } from "../types";
 
 const CUSTOM_DRAFT_KEY = "unreelprompt_draft_custom_video";
@@ -21,7 +21,7 @@ export interface PersonalizedVideoDraft {
   title: string;
   aspectRatio: AspectRatio;
   resources: PersonalizedResourceInput[];
-  scenes: PersonalizedSceneInput[];
+  clips: PersonalizedClipInput[];
 }
 
 export async function loadCustomDraft(): Promise<CustomVideoDraft | null> {
@@ -48,7 +48,19 @@ export async function clearCustomDraft(): Promise<void> {
 export async function loadPersonalizedDraft(): Promise<PersonalizedVideoDraft | null> {
   try {
     const raw = await AsyncStorage.getItem(PERSONALIZED_DRAFT_KEY);
-    return raw ? (JSON.parse(raw) as PersonalizedVideoDraft) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PersonalizedVideoDraft & { scenes?: PersonalizedClipInput[] };
+    const clips = Array.isArray(parsed.clips)
+      ? parsed.clips
+      : Array.isArray(parsed.scenes)
+        ? parsed.scenes
+        : [];
+    return {
+      title: parsed.title ?? "",
+      aspectRatio: parsed.aspectRatio ?? "9:16",
+      resources: Array.isArray(parsed.resources) ? parsed.resources : [],
+      clips,
+    };
   } catch {
     return null;
   }

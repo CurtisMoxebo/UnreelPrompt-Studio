@@ -11,7 +11,7 @@ interface Props {
 }
 
 export function DurationSlider({
-  label = "Scene Duration",
+  label = "Clip Duration",
   value,
   min = 1,
   max = 10,

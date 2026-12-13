@@ -104,14 +104,14 @@ export default function HomeScreen() {
       <View style={styles.list}>
         <OptionCard
           title="Custom Video"
-          description="Pick character style, genre, length (15–30s), and aspect ratio. AI writes the script, generates images, and renders every scene."
+          description="Pick character style, genre, length (15–30s), and aspect ratio. AI writes the script, generates images, and renders every clip."
           icon="sparkles-outline"
           onPress={() => router.push("/generate/custom")}
         />
 
         <OptionCard
           title="Personalized Video"
-          description="Write each scene script (up to 10s), attach your own images, videos, or AI image prompts, and direct the video yourself."
+          description="Write each clip script (up to 10s), attach your own images, videos, or AI image prompts, and direct the video yourself."
           icon="videocam-outline"
           onPress={() => router.push("/generate/personalized")}
         />

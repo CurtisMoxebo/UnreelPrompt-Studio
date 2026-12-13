@@ -25,12 +25,12 @@ export function VideoLengthSelector({
   maxSeconds,
   onChange,
 }: Props) {
-  const minScenes = Math.max(1, Math.ceil(minSeconds / 10));
-  const maxScenes = Math.max(minScenes, Math.ceil(maxSeconds / 10));
-  const sceneLabel =
-    minScenes === maxScenes
-      ? `${minScenes} scene${minScenes > 1 ? "s" : ""}`
-      : `${minScenes}–${maxScenes} scenes`;
+  const minClips = Math.max(1, Math.ceil(minSeconds / 10));
+  const maxClips = Math.max(minClips, Math.ceil(maxSeconds / 10));
+  const clipLabel =
+    minClips === maxClips
+      ? `${minClips} clip${minClips > 1 ? "s" : ""}`
+      : `${minClips}–${maxClips} clips`;
 
   const leftPct = ((minSeconds - MIN_LIMIT) / (MAX_LIMIT - MIN_LIMIT)) * 100;
   const widthPct = Math.max(
@@ -109,7 +109,7 @@ export function VideoLengthSelector({
         </View>
 
         <Text style={styles.footnote}>
-          Estimated {sceneLabel} • max 10s per scene
+          Estimated {clipLabel} • max 10s per clip
         </Text>
       </View>
     </View>

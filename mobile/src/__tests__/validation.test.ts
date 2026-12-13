@@ -14,7 +14,7 @@ describe("mobile validation regression tests", () => {
     expect(validateCustomVideoBounds(2, 30)).toMatch(/between 5s and 180s/);
   });
 
-  it("enforces max 10s per scene and resource completeness on personalized videos", () => {
+  it("enforces max 10s per clip and resource completeness on personalized videos", () => {
     expect(
       validatePersonalizedInput(
         "My Clip",

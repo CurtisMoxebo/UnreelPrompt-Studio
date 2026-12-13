@@ -26,7 +26,7 @@ export interface CatalogResponse {
   character_types: CatalogItem[];
   video_genres: CatalogItem[];
   aspect_ratios: CatalogItem[];
-  max_scene_length_seconds: number;
+  max_clip_length_seconds: number;
 }
 
 export interface CustomVideoRequest {
@@ -48,7 +48,7 @@ export interface PersonalizedResourceInput {
   mime_type?: string;
 }
 
-export interface PersonalizedSceneInput {
+export interface PersonalizedClipInput {
   script: string;
   duration_seconds: number;
   resource_ids: string[];
@@ -59,7 +59,7 @@ export interface PersonalizedVideoRequest {
   title: string;
   aspect_ratio: AspectRatio;
   resources: Omit<PersonalizedResourceInput, "local_uri">[];
-  scenes: PersonalizedSceneInput[];
+  clips: PersonalizedClipInput[];
   phone_model: string;
 }
 

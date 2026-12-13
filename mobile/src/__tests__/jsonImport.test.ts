@@ -6,20 +6,21 @@ import {
 import type { PersonalizedResourceInput } from "../types";
 
 describe("parsePersonalizedJson regression tests", () => {
-  it("parses the built-in template cleanly with existing resources", () => {
+  it("parses the built-in template cleanly with prompt_resources and existing resources", () => {
     const existing: PersonalizedResourceInput[] = [
       { resource_id: "r1", kind: "image", label: "Hero.png", local_uri: "file:///hero.png" },
-      { resource_id: "r2", kind: "image", label: "City.png", local_uri: "file:///city.png" },
     ];
     const res = parsePersonalizedJson(PERSONALIZED_JSON_TEMPLATE, existing);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.data.title).toBe("My Awesome Short");
       expect(res.data.aspectRatio).toBe("9:16");
+      // 1 existing + 1 prompt_resource from template = 2 resources
       expect(res.data.resources).toHaveLength(2);
-      expect(res.data.scenes).toHaveLength(2);
-      expect(res.data.scenes[0].resource_ids).toEqual(["r1"]);
-      expect(res.data.scenes[1].resource_ids).toEqual(["r1", "r2"]);
+      expect(res.data.resources[1].kind).toBe("prompt");
+      expect(res.data.clips).toHaveLength(2);
+      expect(res.data.clips[0].resource_ids).toEqual(["r1"]);
+      expect(res.data.clips[1].resource_ids).toEqual(["r1", res.data.resources[1].resource_id]);
     }
   });
 
@@ -32,7 +33,7 @@ describe("parsePersonalizedJson regression tests", () => {
       title: "Cat Boss",
       aspect_ratio: "16:9",
       prompt_resources: [{ label: "Office", prompt: "Mahogany office desk" }],
-      scenes: [
+      clips: [
         { script: "Cat stares at Dave.", duration_seconds: 7, resources: [1, 3], use_previous_frame: false },
         { script: "Dave apologizes.", duration_seconds: 5, resources: [2], use_previous_frame: true },
       ],
@@ -41,8 +42,8 @@ describe("parsePersonalizedJson regression tests", () => {
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.data.resources).toHaveLength(3);
-      expect(res.data.scenes[0].resource_ids).toEqual(["up_1", res.data.resources[2].resource_id]);
-      expect(res.data.scenes[1].resource_ids).toEqual(["up_2"]);
+      expect(res.data.clips[0].resource_ids).toEqual(["up_1", res.data.resources[2].resource_id]);
+      expect(res.data.clips[1].resource_ids).toEqual(["up_2"]);
     }
   });
 
@@ -50,7 +51,7 @@ describe("parsePersonalizedJson regression tests", () => {
     const outOfRange = parsePersonalizedJson(
       JSON.stringify({
         title: "Bad Ref",
-        scenes: [{ script: "Hello world", duration_seconds: 5, resources: [3] }],
+        clips: [{ script: "Hello world", duration_seconds: 5, resources: [3] }],
       }),
       [{ resource_id: "up_1", kind: "image", label: "One.png", local_uri: "file:///1.png" }]
     );
@@ -60,7 +61,7 @@ describe("parsePersonalizedJson regression tests", () => {
     const tooLong = parsePersonalizedJson(
       JSON.stringify({
         title: "Too Long",
-        scenes: [{ script: "Hello world", duration_seconds: 15 }],
+        clips: [{ script: "Hello world", duration_seconds: 15 }],
       }),
       []
     );

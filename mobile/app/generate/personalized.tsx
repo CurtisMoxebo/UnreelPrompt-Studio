@@ -33,11 +33,11 @@ import {
 import { colors, radii, spacing } from "../../src/theme/tokens";
 import type {
   AspectRatio,
+  PersonalizedClipInput,
   PersonalizedResourceInput,
-  PersonalizedSceneInput,
   ResourceKind,
 } from "../../src/types";
-import { MAX_SCENE_SECONDS, validatePersonalizedInput } from "../../src/utils/validation";
+import { MAX_CLIP_SECONDS, validatePersonalizedInput } from "../../src/utils/validation";
 
 export default function PersonalizedVideoScreen() {
   const router = useRouter();
@@ -45,7 +45,7 @@ export default function PersonalizedVideoScreen() {
   const [title, setTitle] = useState("");
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("9:16");
   const [resources, setResources] = useState<PersonalizedResourceInput[]>([]);
-  const [scenes, setScenes] = useState<PersonalizedSceneInput[]>([
+  const [clips, setClips] = useState<PersonalizedClipInput[]>([
     { script: "", duration_seconds: 5, resource_ids: [], use_previous_frame: false },
   ]);
   const [promptModalOpen, setPromptModalOpen] = useState(false);
@@ -62,8 +62,8 @@ export default function PersonalizedVideoScreen() {
           setTitle(draft.title ?? "");
           setAspectRatio(draft.aspectRatio ?? "9:16");
           setResources(Array.isArray(draft.resources) ? draft.resources : []);
-          if (Array.isArray(draft.scenes) && draft.scenes.length > 0) {
-            setScenes(draft.scenes);
+          if (Array.isArray(draft.clips) && draft.clips.length > 0) {
+            setClips(draft.clips);
           }
         }
       })
@@ -72,8 +72,8 @@ export default function PersonalizedVideoScreen() {
 
   useEffect(() => {
     if (!hydrated) return;
-    savePersonalizedDraft({ title, aspectRatio, resources, scenes });
-  }, [hydrated, title, aspectRatio, resources, scenes]);
+    savePersonalizedDraft({ title, aspectRatio, resources, clips });
+  }, [hydrated, title, aspectRatio, resources, clips]);
 
   const addLocalMediaItems = (
     items: Array<{ uri: string; name: string; mimeType: string; kind: ResourceKind }>
@@ -155,13 +155,13 @@ export default function PersonalizedVideoScreen() {
 
   const removeResource = (id: string) => {
     setResources((prev) => prev.filter((r) => r.resource_id !== id));
-    setScenes((prev) =>
-      prev.map((s) => ({ ...s, resource_ids: s.resource_ids.filter((rid) => rid !== id) }))
+    setClips((prev) =>
+      prev.map((c) => ({ ...c, resource_ids: c.resource_ids.filter((rid) => rid !== id) }))
     );
   };
 
-  const addScene = () => {
-    setScenes((prev) => [
+  const addClip = () => {
+    setClips((prev) => [
       ...prev,
       {
         script: "",
@@ -172,25 +172,25 @@ export default function PersonalizedVideoScreen() {
     ]);
   };
 
-  const updateScene = (index: number, patch: Partial<PersonalizedSceneInput>) => {
-    setScenes((prev) => prev.map((s, i) => (i === index ? { ...s, ...patch } : s)));
+  const updateClip = (index: number, patch: Partial<PersonalizedClipInput>) => {
+    setClips((prev) => prev.map((c, i) => (i === index ? { ...c, ...patch } : c)));
   };
 
-  const setSceneResources = (sceneIndex: number, resourceIds: string[]) => {
-    setScenes((prev) =>
-      prev.map((s, i) =>
-        i === sceneIndex ? { ...s, resource_ids: resourceIds } : s
+  const setClipResources = (clipIndex: number, resourceIds: string[]) => {
+    setClips((prev) =>
+      prev.map((c, i) =>
+        i === clipIndex ? { ...c, resource_ids: resourceIds } : c
       )
     );
   };
 
-  const removeScene = (index: number) => {
-    if (scenes.length <= 1) return;
-    setScenes((prev) => prev.filter((_, i) => i !== index));
+  const removeClip = (index: number) => {
+    if (clips.length <= 1) return;
+    setClips((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleClearForm = () => {
-    Alert.alert("Clear Form", "Remove title, resources, and all scenes?", [
+    Alert.alert("Clear Form", "Remove title, resources, and all clips?", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Clear All",
@@ -199,7 +199,7 @@ export default function PersonalizedVideoScreen() {
           setTitle("");
           setAspectRatio("9:16");
           setResources([]);
-          setScenes([
+          setClips([
             {
               script: "",
               duration_seconds: 5,
@@ -214,9 +214,9 @@ export default function PersonalizedVideoScreen() {
   };
 
   const handleGenerate = async () => {
-    const err = validatePersonalizedInput(title, scenes, resources);
+    const err = validatePersonalizedInput(title, clips, resources);
     if (err) {
-      Alert.alert("Check your scenes", err);
+      Alert.alert("Check your clips", err);
       return;
     }
     setSubmitting(true);
@@ -246,7 +246,7 @@ export default function PersonalizedVideoScreen() {
         title: title.trim(),
         aspect_ratio: aspectRatio,
         resources: preparedResources,
-        scenes,
+        clips,
         phone_model: Device.modelName || `${Device.brand || "Mobile"} Device`,
       });
       router.replace({ pathname: "/generate/progress", params: { jobId: job.job_id } });
@@ -342,18 +342,18 @@ export default function PersonalizedVideoScreen() {
           ))}
         </View>
 
-        {/* Scenes section */}
-        <View style={styles.scenesHeader}>
-          <Text style={styles.sectionTitle}>Scene Scripts ({scenes.length})</Text>
-          <PrimaryButton label="+ Add Scene" variant="secondary" onPress={addScene} />
+        {/* Clips section */}
+        <View style={styles.clipsHeader}>
+          <Text style={styles.sectionTitle}>Clip Scripts ({clips.length})</Text>
+          <PrimaryButton label="+ Add Clip" variant="secondary" onPress={addClip} />
         </View>
 
-        {scenes.map((scene, idx) => (
+        {clips.map((clip, idx) => (
           <View key={idx} style={styles.card}>
-            <View style={styles.scenesHeader}>
-              <Text style={styles.label}>Scene {idx + 1}</Text>
-              {scenes.length > 1 ? (
-                <Pressable onPress={() => removeScene(idx)} hitSlop={8}>
+            <View style={styles.clipsHeader}>
+              <Text style={styles.label}>Clip {idx + 1}</Text>
+              {clips.length > 1 ? (
+                <Pressable onPress={() => removeClip(idx)} hitSlop={8}>
                   <Ionicons name="close-circle-outline" size={22} color={colors.danger} />
                 </Pressable>
               ) : null}
@@ -364,23 +364,23 @@ export default function PersonalizedVideoScreen() {
               multiline
               placeholder="Describe visual action, dialogue, and sound effects..."
               placeholderTextColor={colors.textMuted}
-              value={scene.script}
-              onChangeText={(txt) => updateScene(idx, { script: txt })}
+              value={clip.script}
+              onChangeText={(txt) => updateClip(idx, { script: txt })}
             />
 
             <DurationSlider
-              value={scene.duration_seconds}
+              value={clip.duration_seconds}
               min={1}
-              max={MAX_SCENE_SECONDS}
-              onChange={(val) => updateScene(idx, { duration_seconds: val })}
+              max={MAX_CLIP_SECONDS}
+              onChange={(val) => updateClip(idx, { duration_seconds: val })}
             />
 
             {idx > 0 ? (
-              <View style={styles.scenesHeader}>
-                <Text style={styles.muted}>Use last frame from Scene {idx}</Text>
+              <View style={styles.clipsHeader}>
+                <Text style={styles.muted}>Use last frame from Clip {idx}</Text>
                 <Switch
-                  value={scene.use_previous_frame}
-                  onValueChange={(val) => updateScene(idx, { use_previous_frame: val })}
+                  value={clip.use_previous_frame}
+                  onValueChange={(val) => updateClip(idx, { use_previous_frame: val })}
                 />
               </View>
             ) : null}
@@ -388,18 +388,18 @@ export default function PersonalizedVideoScreen() {
             {resources.length > 0 ? (
               <DropdownSelector
                 multi
-                label="Resources for this Scene"
-                selected={scene.resource_ids}
+                label="Resources for this Clip"
+                selected={clip.resource_ids}
                 placeholder="None (text-only)"
                 options={resources.map((r, rIdx) => ({
                   id: r.resource_id,
                   label: `#${rIdx + 1} [${r.kind.toUpperCase()}] ${r.label || r.resource_id}`,
                 }))}
-                onChange={(rids) => setSceneResources(idx, rids)}
+                onChange={(rids) => setClipResources(idx, rids)}
               />
             ) : (
               <Text style={styles.muted}>
-                Add resources above to pick ones for this scene.
+                Add resources above to pick ones for this clip.
               </Text>
             )}
           </View>
@@ -434,7 +434,7 @@ export default function PersonalizedVideoScreen() {
           setTitle(data.title);
           setAspectRatio(data.aspectRatio);
           setResources(data.resources);
-          setScenes(data.scenes);
+          setClips(data.clips);
         }}
       />
 
@@ -536,7 +536,7 @@ const styles = StyleSheet.create({
   menuItemPressed: { backgroundColor: colors.surfaceAlt },
   menuItemText: { color: colors.text, fontSize: 15, fontWeight: "600" },
   menuDivider: { height: 1, backgroundColor: colors.border },
-  scenesHeader: {
+  clipsHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",

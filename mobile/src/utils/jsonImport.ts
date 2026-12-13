@@ -1,23 +1,29 @@
 import type {
   AspectRatio,
+  PersonalizedClipInput,
   PersonalizedResourceInput,
-  PersonalizedSceneInput,
 } from "../types";
-import { MAX_SCENE_SECONDS } from "./validation";
+import { MAX_CLIP_SECONDS } from "./validation";
 
 export const PERSONALIZED_JSON_TEMPLATE = JSON.stringify(
   {
     title: "My Awesome Short",
     aspect_ratio: "9:16",
-    scenes: [
+    prompt_resources: [
       {
-        script: "Opening shot with camera slowly pushing in and ambient city sound.",
+        label: "Background Setting",
+        prompt: "Cinematic sunlit rooftop overlooking a futuristic city skyline",
+      },
+    ],
+    clips: [
+      {
+        script: "Opening clip with camera slowly pushing in and ambient city sound.",
         duration_seconds: 6,
         resources: [1],
         use_previous_frame: false,
       },
       {
-        script: "Continuation shot with dialogue and upbeat sound effects.",
+        script: "Continuation clip with dialogue and upbeat sound effects.",
         duration_seconds: 8,
         resources: [1, 2],
         use_previous_frame: true,
@@ -32,7 +38,7 @@ export interface ParsedPersonalizedImport {
   title: string;
   aspectRatio: AspectRatio;
   resources: PersonalizedResourceInput[];
-  scenes: PersonalizedSceneInput[];
+  clips: PersonalizedClipInput[];
 }
 
 export type JsonImportResult =
@@ -92,44 +98,44 @@ export function parsePersonalizedJson(
     }
   }
 
-  if (!Array.isArray(obj.scenes) || obj.scenes.length === 0) {
-    return { ok: false, error: '"scenes" must be a non-empty array.' };
+  if (!Array.isArray(obj.clips) || obj.clips.length === 0) {
+    return { ok: false, error: '"clips" must be a non-empty array.' };
   }
 
-  const scenes: PersonalizedSceneInput[] = [];
-  for (let i = 0; i < obj.scenes.length; i++) {
-    const s = obj.scenes[i] as Record<string, unknown>;
-    if (!s || typeof s !== "object") {
-      return { ok: false, error: `scenes[${i}] must be an object.` };
+  const clips: PersonalizedClipInput[] = [];
+  for (let i = 0; i < obj.clips.length; i++) {
+    const c = obj.clips[i] as Record<string, unknown>;
+    if (!c || typeof c !== "object") {
+      return { ok: false, error: `clips[${i}] must be an object.` };
     }
-    const script = typeof s.script === "string" ? s.script.trim() : "";
+    const script = typeof c.script === "string" ? c.script.trim() : "";
     if (script.length < 3) {
-      return { ok: false, error: `Scene ${i + 1} needs a "script" of at least 3 characters.` };
+      return { ok: false, error: `Clip ${i + 1} needs a "script" of at least 3 characters.` };
     }
-    const duration = Number(s.duration_seconds ?? 5);
-    if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_SCENE_SECONDS) {
+    const duration = Number(c.duration_seconds ?? 5);
+    if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_CLIP_SECONDS) {
       return {
         ok: false,
-        error: `Scene ${i + 1} "duration_seconds" must be between 1 and ${MAX_SCENE_SECONDS}.`,
+        error: `Clip ${i + 1} "duration_seconds" must be between 1 and ${MAX_CLIP_SECONDS}.`,
       };
     }
 
     const resourceIds: string[] = [];
-    if (s.resources !== undefined) {
-      if (!Array.isArray(s.resources)) {
-        return { ok: false, error: `Scene ${i + 1} "resources" must be an array of numbers (e.g. [1, 2]).` };
+    if (c.resources !== undefined) {
+      if (!Array.isArray(c.resources)) {
+        return { ok: false, error: `Clip ${i + 1} "resources" must be an array of numbers (e.g. [1, 2]).` };
       }
-      for (const ref of s.resources) {
+      for (const ref of c.resources) {
         if (typeof ref !== "number" || !Number.isInteger(ref) || ref < 1) {
           return {
             ok: false,
-            error: `Scene ${i + 1} resource reference ${JSON.stringify(ref)} must be a positive integer (1 = first resource).`,
+            error: `Clip ${i + 1} resource reference ${JSON.stringify(ref)} must be a positive integer (1 = first resource).`,
           };
         }
         if (ref > combinedResources.length) {
           return {
             ok: false,
-            error: `Scene ${i + 1} references resource #${ref}, but only ${combinedResources.length} resource(s) exist.`,
+            error: `Clip ${i + 1} references resource #${ref}, but only ${combinedResources.length} resource(s) exist.`,
           };
         }
         const matchedId = combinedResources[ref - 1].resource_id;
@@ -139,11 +145,11 @@ export function parsePersonalizedJson(
       }
     }
 
-    scenes.push({
+    clips.push({
       script,
       duration_seconds: Math.round(duration),
       resource_ids: resourceIds,
-      use_previous_frame: Boolean(s.use_previous_frame ?? i > 0),
+      use_previous_frame: Boolean(c.use_previous_frame ?? i > 0),
     });
   }
 
@@ -153,7 +159,7 @@ export function parsePersonalizedJson(
       title,
       aspectRatio: aspectRaw,
       resources: combinedResources,
-      scenes,
+      clips,
     },
   };
 }

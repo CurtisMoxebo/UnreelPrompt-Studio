@@ -1,6 +1,6 @@
-import type { PersonalizedResourceInput, PersonalizedSceneInput } from "../types";
+import type { PersonalizedClipInput, PersonalizedResourceInput } from "../types";
 
-export const MAX_SCENE_SECONDS = 10;
+export const MAX_CLIP_SECONDS = 10;
 
 export function validateCustomVideoBounds(
   minLength: number,
@@ -20,22 +20,22 @@ export function validateCustomVideoBounds(
 
 export function validatePersonalizedInput(
   title: string,
-  scenes: PersonalizedSceneInput[],
+  clips: PersonalizedClipInput[],
   resources: PersonalizedResourceInput[]
 ): string | null {
   if (!title.trim()) {
     return "Please enter a video title.";
   }
-  if (scenes.length === 0) {
-    return "Add at least one scene script.";
+  if (clips.length === 0) {
+    return "Add at least one clip script.";
   }
-  for (let i = 0; i < scenes.length; i++) {
-    const s = scenes[i];
-    if (s.script.trim().length < 3) {
-      return `Scene ${i + 1} needs a script of at least 3 characters.`;
+  for (let i = 0; i < clips.length; i++) {
+    const c = clips[i];
+    if (c.script.trim().length < 3) {
+      return `Clip ${i + 1} needs a script of at least 3 characters.`;
     }
-    if (s.duration_seconds <= 0 || s.duration_seconds > MAX_SCENE_SECONDS) {
-      return `Scene ${i + 1} duration must be between 1s and ${MAX_SCENE_SECONDS}s.`;
+    if (c.duration_seconds <= 0 || c.duration_seconds > MAX_CLIP_SECONDS) {
+      return `Clip ${i + 1} duration must be between 1s and ${MAX_CLIP_SECONDS}s.`;
     }
   }
   for (const r of resources) {

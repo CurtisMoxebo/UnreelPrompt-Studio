@@ -43,6 +43,15 @@ export function JsonImportModal({
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handlePasteClipboard = async () => {
+    const pasted = await Clipboard.getStringAsync();
+    if (!pasted) {
+      Alert.alert("Clipboard Empty", "Copy your JSON first, then tap Paste.");
+      return;
+    }
+    setText(pasted);
+  };
+
   const handleValidate = () => {
     const result = parsePersonalizedJson(text, existingResources);
     if (!result.ok) {
@@ -87,10 +96,16 @@ export function JsonImportModal({
               </Text>
             </Pressable>
             <Pressable
+              onPress={handlePasteClipboard}
+              style={styles.toolBtn}
+            >
+              <Text style={styles.toolText}>Paste</Text>
+            </Pressable>
+            <Pressable
               onPress={() => setText(PERSONALIZED_JSON_TEMPLATE)}
               style={styles.toolBtn}
             >
-              <Text style={styles.toolText}>Reset Example</Text>
+              <Text style={styles.toolText}>Reset</Text>
             </Pressable>
             <Pressable onPress={() => setText("")} style={styles.toolBtn}>
               <Text style={styles.toolText}>Clear</Text>
@@ -100,6 +115,8 @@ export function JsonImportModal({
           <TextInput
             style={styles.editor}
             multiline
+            scrollEnabled
+            maxLength={undefined}
             autoCapitalize="none"
             autoCorrect={false}
             spellCheck={false}
@@ -152,7 +169,7 @@ const styles = StyleSheet.create({
   },
   title: { color: colors.text, fontSize: 18, fontWeight: "800" },
   hint: { color: colors.textMuted, fontSize: 12, lineHeight: 17 },
-  toolbar: { flexDirection: "row", gap: spacing.sm },
+  toolbar: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
   toolBtn: {
     backgroundColor: colors.surfaceAlt,
     borderColor: colors.border,
