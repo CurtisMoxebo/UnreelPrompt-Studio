@@ -15,6 +15,7 @@ describe("parsePersonalizedJson regression tests", () => {
     if (res.ok) {
       expect(res.data.title).toBe("My Awesome Short");
       expect(res.data.aspectRatio).toBe("9:16");
+      expect(res.data.styleGuide).toContain("35mm");
       // 1 existing + 1 prompt_resource from template = 2 resources
       expect(res.data.resources).toHaveLength(2);
       expect(res.data.resources[1].kind).toBe("prompt");

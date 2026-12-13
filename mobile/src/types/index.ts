@@ -58,6 +58,7 @@ export interface PersonalizedClipInput {
 export interface PersonalizedVideoRequest {
   title: string;
   aspect_ratio: AspectRatio;
+  style_guide?: string;
   resources: Omit<PersonalizedResourceInput, "local_uri">[];
   clips: PersonalizedClipInput[];
   phone_model: string;

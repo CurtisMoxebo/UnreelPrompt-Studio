@@ -44,6 +44,7 @@ export default function PersonalizedVideoScreen() {
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState("");
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("9:16");
+  const [styleGuide, setStyleGuide] = useState("");
   const [resources, setResources] = useState<PersonalizedResourceInput[]>([]);
   const [clips, setClips] = useState<PersonalizedClipInput[]>([
     { script: "", duration_seconds: 5, resource_ids: [], use_previous_frame: false },
@@ -61,6 +62,7 @@ export default function PersonalizedVideoScreen() {
         if (draft) {
           setTitle(draft.title ?? "");
           setAspectRatio(draft.aspectRatio ?? "9:16");
+          setStyleGuide(draft.styleGuide ?? "");
           setResources(Array.isArray(draft.resources) ? draft.resources : []);
           if (Array.isArray(draft.clips) && draft.clips.length > 0) {
             setClips(draft.clips);
@@ -72,8 +74,8 @@ export default function PersonalizedVideoScreen() {
 
   useEffect(() => {
     if (!hydrated) return;
-    savePersonalizedDraft({ title, aspectRatio, resources, clips });
-  }, [hydrated, title, aspectRatio, resources, clips]);
+    savePersonalizedDraft({ title, aspectRatio, styleGuide, resources, clips });
+  }, [hydrated, title, aspectRatio, styleGuide, resources, clips]);
 
   const addLocalMediaItems = (
     items: Array<{ uri: string; name: string; mimeType: string; kind: ResourceKind }>
@@ -198,6 +200,7 @@ export default function PersonalizedVideoScreen() {
         onPress: async () => {
           setTitle("");
           setAspectRatio("9:16");
+          setStyleGuide("");
           setResources([]);
           setClips([
             {
@@ -245,6 +248,7 @@ export default function PersonalizedVideoScreen() {
       const job = await api.startPersonalizedVideo({
         title: title.trim(),
         aspect_ratio: aspectRatio,
+        style_guide: styleGuide.trim(),
         resources: preparedResources,
         clips,
         phone_model: Device.modelName || `${Device.brand || "Mobile"} Device`,
@@ -299,6 +303,18 @@ export default function PersonalizedVideoScreen() {
           selected={aspectRatio}
           onChange={setAspectRatio}
         />
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Style & Voice Guide (Optional)</Text>
+          <TextInput
+            style={[styles.input, styles.multiline]}
+            multiline
+            value={styleGuide}
+            onChangeText={setStyleGuide}
+            placeholder="Lock consistent lighting, visual style, character outfits, and speaker voices across every clip..."
+            placeholderTextColor={colors.textMuted}
+          />
+        </View>
 
         {/* Resources section: Media (photo/video/audio) or Prompt modal */}
         <View style={styles.card}>
@@ -433,6 +449,7 @@ export default function PersonalizedVideoScreen() {
         onApply={(data) => {
           setTitle(data.title);
           setAspectRatio(data.aspectRatio);
+          setStyleGuide(data.styleGuide);
           setResources(data.resources);
           setClips(data.clips);
         }}

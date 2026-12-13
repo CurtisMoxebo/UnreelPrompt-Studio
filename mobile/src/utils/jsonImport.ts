@@ -9,6 +9,8 @@ export const PERSONALIZED_JSON_TEMPLATE = JSON.stringify(
   {
     title: "My Awesome Short",
     aspect_ratio: "9:16",
+    style_guide:
+      "Cinematic 35mm warm daylight, consistent character outfits, clear natural dialogue with warm baritone lead voice.",
     prompt_resources: [
       {
         label: "Background Setting",
@@ -37,6 +39,7 @@ export const PERSONALIZED_JSON_TEMPLATE = JSON.stringify(
 export interface ParsedPersonalizedImport {
   title: string;
   aspectRatio: AspectRatio;
+  styleGuide: string;
   resources: PersonalizedResourceInput[];
   clips: PersonalizedClipInput[];
 }
@@ -70,6 +73,9 @@ export function parsePersonalizedJson(
   if (aspectRaw !== "9:16" && aspectRaw !== "16:9") {
     return { ok: false, error: '"aspect_ratio" must be "9:16" or "16:9".' };
   }
+
+  const styleGuide =
+    typeof obj.style_guide === "string" ? obj.style_guide.trim() : "";
 
   // Keep existing uploaded/added resources first (#1..#N), then append any prompt_resources from JSON
   const combinedResources: PersonalizedResourceInput[] = [...existingResources];
@@ -158,6 +164,7 @@ export function parsePersonalizedJson(
     data: {
       title,
       aspectRatio: aspectRaw,
+      styleGuide,
       resources: combinedResources,
       clips,
     },

@@ -20,6 +20,7 @@ export interface CustomVideoDraft {
 export interface PersonalizedVideoDraft {
   title: string;
   aspectRatio: AspectRatio;
+  styleGuide?: string;
   resources: PersonalizedResourceInput[];
   clips: PersonalizedClipInput[];
 }
@@ -58,6 +59,7 @@ export async function loadPersonalizedDraft(): Promise<PersonalizedVideoDraft | 
     return {
       title: parsed.title ?? "",
       aspectRatio: parsed.aspectRatio ?? "9:16",
+      styleGuide: typeof parsed.styleGuide === "string" ? parsed.styleGuide : "",
       resources: Array.isArray(parsed.resources) ? parsed.resources : [],
       clips,
     };
