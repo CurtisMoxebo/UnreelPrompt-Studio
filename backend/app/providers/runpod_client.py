@@ -107,7 +107,7 @@ class RunPodVideoProvider(VideoProvider):
         self._client = RunPodClient(settings)
         self.last_execution_seconds = 0.0
 
-    async def generate_scene(
+    async def generate_clip(
         self,
         *,
         prompt: str,

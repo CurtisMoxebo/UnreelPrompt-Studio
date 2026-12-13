@@ -1,4 +1,4 @@
-"""Custom Video strategy: AI writes script (scenes <= 10s) and asset prompts from user criteria."""
+"""Custom Video strategy: AI writes script (clips <= 10s) and asset prompts from user criteria."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ class CustomVideoStrategy(VideoGenerationStrategy):
         report_progress: ProgressCallback,
     ) -> ExecutionPlan:
         assert isinstance(payload, CustomVideoPayload)
-        await report_progress("Generating script and scene breakdown", 10)
+        await report_progress("Generating script and clip breakdown", 10)
         script_plan = await providers.script.generate_script(
             genre=payload.genre,
             character_type=payload.character_type,
@@ -37,5 +37,5 @@ class CustomVideoStrategy(VideoGenerationStrategy):
             aspect_ratio=payload.aspect_ratio,
             assets_to_generate=script_plan.assets,
             preexisting_assets={},
-            scenes=script_plan.scenes,
+            clips=script_plan.clips,
         )

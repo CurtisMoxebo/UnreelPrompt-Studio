@@ -54,13 +54,13 @@ class VideoPipelineOrchestrator:
         job.add_log(
             f"Plan ready in {time.monotonic() - t_plan:.2f}s: title={plan.title!r}, "
             f"aspect={plan.aspect_ratio}, assets_to_generate={len(plan.assets_to_generate)}, "
-            f"preexisting_assets={len(plan.preexisting_assets)}, scenes={len(plan.scenes)}"
+            f"preexisting_assets={len(plan.preexisting_assets)}, clips={len(plan.clips)}"
         )
-        for s in plan.scenes:
-            preview = s.script[:90].replace("\n", " ")
+        for c in plan.clips:
+            preview = c.script[:90].replace("\n", " ")
             job.add_log(
-                f"  Scene {s.index + 1}: {s.duration_seconds}s | prev_frame={s.use_previous_frame} | "
-                f"assets={s.asset_ids} | {preview!r}"
+                f"  Clip {c.index + 1}: {c.duration_seconds}s | prev_frame={c.use_previous_frame} | "
+                f"assets={c.asset_ids} | {preview!r}"
             )
 
         temp_keys_to_cleanup: list[str] = []
@@ -92,83 +92,83 @@ class VideoPipelineOrchestrator:
         job.set_step("assets", "done")
         job.progress_percent = 35
 
-        # 3. Generate each scene (<= 10s), carrying last frame forward when requested
-        job.set_step("scenes", "in_progress")
-        total_scenes = len(plan.scenes)
-        scene_local_paths: list[Path] = []
+        # 3. Generate each clip (<= 10s), carrying last frame forward when requested
+        job.set_step("clips", "in_progress")
+        total_clips = len(plan.clips)
+        clip_local_paths: list[Path] = []
         last_frame_key: str | None = None
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_root = Path(tmpdir)
-            for idx, scene in enumerate(plan.scenes):
-                pct = 35 + int((idx / max(1, total_scenes)) * 50)
+            for idx, clip in enumerate(plan.clips):
+                pct = 35 + int((idx / max(1, total_clips)) * 50)
                 await report(
-                    f"Generating scene {idx + 1}/{total_scenes} ({scene.duration_seconds:.0f}s)",
+                    f"Generating clip {idx + 1}/{total_clips} ({clip.duration_seconds:.0f}s)",
                     pct,
                 )
 
-                # Choose reference image: previous scene's last frame if requested, else first linked asset
+                # Choose reference image: previous clip's last frame if requested, else first linked asset
                 ref_key: str | None = None
-                if scene.use_previous_frame and last_frame_key:
+                if clip.use_previous_frame and last_frame_key:
                     ref_key = last_frame_key
-                elif scene.asset_ids:
-                    for aid in scene.asset_ids:
+                elif clip.asset_ids:
+                    for aid in clip.asset_ids:
                         if aid in asset_keys:
                             ref_key = asset_keys[aid]
                             break
 
-                scene_key = f"tmp/{job.job_id}/scenes/scene_{idx:02d}.mp4"
+                clip_key = f"tmp/{job.job_id}/clips/clip_{idx:02d}.mp4"
                 job.add_log(
-                    f"Submitting scene {idx + 1}/{total_scenes} to video provider "
-                    f"(duration={scene.duration_seconds}s, ref={ref_key or 'none'})"
+                    f"Submitting clip {idx + 1}/{total_clips} to video provider "
+                    f"(duration={clip.duration_seconds}s, ref={ref_key or 'none'})"
                 )
-                t_scene = time.monotonic()
-                out_key = await self.providers.video.generate_scene(
-                    prompt=scene.script,
-                    duration_seconds=scene.duration_seconds,
+                t_clip = time.monotonic()
+                out_key = await self.providers.video.generate_clip(
+                    prompt=clip.script,
+                    duration_seconds=clip.duration_seconds,
                     aspect_ratio=plan.aspect_ratio,
-                    output_key=scene_key,
+                    output_key=clip_key,
                     reference_image_key=ref_key,
                     seed=200 + idx,
                 )
-                scene_gpu_sec = float(getattr(self.providers.video, "last_execution_seconds", 0.0))
-                total_gpu_seconds += scene_gpu_sec
+                clip_gpu_sec = float(getattr(self.providers.video, "last_execution_seconds", 0.0))
+                total_gpu_seconds += clip_gpu_sec
                 temp_keys_to_cleanup.append(out_key)
                 job.add_log(
-                    f"Scene {idx + 1}/{total_scenes} generated -> {out_key} "
-                    f"in {time.monotonic() - t_scene:.2f}s (gpu={scene_gpu_sec:.2f}s)"
+                    f"Clip {idx + 1}/{total_clips} generated -> {out_key} "
+                    f"in {time.monotonic() - t_clip:.2f}s (gpu={clip_gpu_sec:.2f}s)"
                 )
 
-                local_scene = self.storage.download_file(out_key, tmp_root / f"scene_{idx:02d}.mp4")
-                scene_local_paths.append(local_scene)
+                local_clip = self.storage.download_file(out_key, tmp_root / f"clip_{idx:02d}.mp4")
+                clip_local_paths.append(local_clip)
                 job.add_log(
-                    f"Downloaded scene {idx + 1} locally ({local_scene.stat().st_size} bytes)"
+                    f"Downloaded clip {idx + 1} locally ({local_clip.stat().st_size} bytes)"
                 )
 
-                # Extract last frame if the next scene needs continuity
-                if idx + 1 < total_scenes and plan.scenes[idx + 1].use_previous_frame:
+                # Extract last frame if the next clip needs continuity
+                if idx + 1 < total_clips and plan.clips[idx + 1].use_previous_frame:
                     frame_local = self.stitcher.extract_last_frame(
-                        local_scene, tmp_root / f"last_frame_{idx:02d}.png"
+                        local_clip, tmp_root / f"last_frame_{idx:02d}.png"
                     )
                     last_frame_key = f"tmp/{job.job_id}/frames/last_{idx:02d}.png"
                     self.storage.upload_file(frame_local, last_frame_key, content_type="image/png")
                     temp_keys_to_cleanup.append(last_frame_key)
-                    job.add_log(f"Extracted & uploaded last frame from scene {idx + 1} -> {last_frame_key}")
+                    job.add_log(f"Extracted & uploaded last frame from clip {idx + 1} -> {last_frame_key}")
 
-            job.set_step("scenes", "done")
+            job.set_step("clips", "done")
             job.progress_percent = 85
 
-            # 4. Stitch scenes together
+            # 4. Stitch clips together
             job.set_step("stitch", "in_progress")
-            await report("Joining scenes into final video", 90)
+            await report("Joining clips into final video", 90)
             t_stitch = time.monotonic()
-            final_local = self.stitcher.stitch_scenes(scene_local_paths, tmp_root / "final.mp4")
+            final_local = self.stitcher.stitch_clips(clip_local_paths, tmp_root / "final.mp4")
             final_size = final_local.stat().st_size
             final_key = f"tmp/{job.job_id}/final.mp4"
             self.storage.upload_file(final_local, final_key, content_type="video/mp4")
             job.set_step("stitch", "done")
             job.add_log(
-                f"Stitched {len(scene_local_paths)} scene(s) ({final_size} bytes) and uploaded -> {final_key} "
+                f"Stitched {len(clip_local_paths)} clip(s) ({final_size} bytes) and uploaded -> {final_key} "
                 f"in {time.monotonic() - t_stitch:.2f}s"
             )
 
@@ -180,7 +180,7 @@ class VideoPipelineOrchestrator:
         job.set_step("save", "in_progress")
         await report("Saving generation metadata", 96)
         elapsed = round(time.monotonic() - started_at, 2)
-        total_length = round(sum(s.duration_seconds for s in plan.scenes), 2)
+        total_length = round(sum(c.duration_seconds for c in plan.clips), 2)
         gpu_exec_rounded = round(total_gpu_seconds, 2)
         estimated_cost = round(gpu_exec_rounded * self.gpu_cost_per_second, 4)
         job.gpu_execution_seconds = gpu_exec_rounded

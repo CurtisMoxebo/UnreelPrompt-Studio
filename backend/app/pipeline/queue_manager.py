@@ -47,7 +47,7 @@ class GenerationJob:
             PipelineStep(id="queue", label="Queue", status="in_progress"),
             PipelineStep(id="script", label="Script & Plan"),
             PipelineStep(id="assets", label="Reference Images"),
-            PipelineStep(id="scenes", label="Scene Generation"),
+            PipelineStep(id="clips", label="Clip Generation"),
             PipelineStep(id="stitch", label="Joining Video"),
             PipelineStep(id="save", label="Ready to Save"),
         ]

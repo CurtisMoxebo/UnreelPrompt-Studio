@@ -17,5 +17,5 @@ def get_catalog() -> dict[str, object]:
         "character_types": CHARACTER_TYPES,
         "video_genres": VIDEO_GENRES,
         "aspect_ratios": ASPECT_RATIOS,
-        "max_scene_length_seconds": 10,
+        "max_clip_length_seconds": 10,
     }

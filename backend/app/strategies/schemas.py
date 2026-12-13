@@ -58,7 +58,7 @@ class PersonalizedResource(BaseModel):
     kind: Literal["image", "video", "audio", "prompt"]
     label: str = Field(default="", max_length=120)
     object_key: str | None = Field(default=None, max_length=512)
-    prompt: str | None = Field(default=None, max_length=1000)
+    prompt: str | None = Field(default=None, max_length=5000)
 
     @model_validator(mode="after")
     def validate_resource(self) -> "PersonalizedResource":
@@ -69,8 +69,8 @@ class PersonalizedResource(BaseModel):
         return self
 
 
-class PersonalizedSceneInput(BaseModel):
-    script: str = Field(min_length=3, max_length=2000)
+class PersonalizedClipInput(BaseModel):
+    script: str = Field(min_length=3, max_length=10000)
     duration_seconds: float = Field(default=5.0, gt=0, le=10.0)
     resource_ids: list[str] = Field(default_factory=list)
     use_previous_frame: bool = False
@@ -80,5 +80,5 @@ class PersonalizedVideoPayload(BaseModel):
     title: str = Field(default="My Personalized Video", min_length=1, max_length=255)
     aspect_ratio: AspectRatio = "9:16"
     resources: list[PersonalizedResource] = Field(default_factory=list)
-    scenes: list[PersonalizedSceneInput] = Field(min_length=1, max_length=30)
+    clips: list[PersonalizedClipInput] = Field(min_length=1, max_length=60)
     phone_model: str = Field(default="Unknown Device", max_length=128)

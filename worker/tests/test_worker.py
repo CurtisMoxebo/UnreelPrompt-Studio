@@ -19,7 +19,7 @@ from workflows.base import (  # noqa: E402
     seconds_to_ltx_frames,
 )
 from workflows.flux_image import build_flux_image_workflow  # noqa: E402
-from workflows.ltx25_scene import build_ltx25_scene_workflow  # noqa: E402
+from workflows.ltx25_clip import build_ltx25_clip_workflow  # noqa: E402
 
 
 def test_seconds_to_ltx_frames_satisfies_8n_plus_1() -> None:
@@ -54,7 +54,7 @@ def test_flux_workflow_structure() -> None:
 
 
 def test_ltx25_workflow_text_and_image_modes() -> None:
-    t2v = build_ltx25_scene_workflow("waves crashing at sunset", duration_seconds=6, aspect_ratio="9:16")
+    t2v = build_ltx25_clip_workflow("waves crashing at sunset", duration_seconds=6, aspect_ratio="9:16")
     assert "8" not in t2v
     assert t2v["7"]["inputs"]["width"] == 544
     assert t2v["7"]["inputs"]["height"] == 960
@@ -62,7 +62,7 @@ def test_ltx25_workflow_text_and_image_modes() -> None:
     assert t2v["16"]["class_type"] == "CreateVideo"
     assert t2v["17"]["class_type"] == "SaveVideo"
 
-    i2v = build_ltx25_scene_workflow(
+    i2v = build_ltx25_clip_workflow(
         "waves crashing at sunset",
         duration_seconds=6,
         aspect_ratio="9:16",
@@ -96,16 +96,16 @@ def test_dispatch_job_routes_generate_image_and_video(tmp_path: Path) -> None:
     res_vid = dispatch_job(
         {
             "task": "generate_video",
-            "prompt": "scene 1",
+            "prompt": "clip 1",
             "duration_seconds": 5,
             "reference_image_key": "tmp/hero.png",
-            "output_key": "tmp/scene1.mp4",
+            "output_key": "tmp/clip1.mp4",
         },
         comfy=comfy,
         storage=storage,
     )
-    assert res_vid == {"output_key": "tmp/scene1.mp4", "task": "generate_video"}
-    storage.upload_file.assert_called_with(fake_vid, "tmp/scene1.mp4", content_type="video/mp4")
+    assert res_vid == {"output_key": "tmp/clip1.mp4", "task": "generate_video"}
+    storage.upload_file.assert_called_with(fake_vid, "tmp/clip1.mp4", content_type="video/mp4")
 
 
 def test_dispatch_job_rejects_unknown_task() -> None:

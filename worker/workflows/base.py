@@ -27,9 +27,9 @@ def resolve_video_dimensions(aspect_ratio: str) -> tuple[int, int]:
 
 
 def seconds_to_ltx_frames(duration_seconds: float, fps: int = 24) -> int:
-    """LTX-2.5 requires frame counts of the form 8*n + 1. Caps at 10s per scene."""
+    """LTX-2.5 requires frame counts of the form 8*n + 1. Caps at 10s per clip."""
     if duration_seconds <= 0 or duration_seconds > 10:
-        raise ValueError(f"Scene duration must be in (0, 10], got {duration_seconds}")
+        raise ValueError(f"Clip duration must be in (0, 10], got {duration_seconds}")
     raw = max(9, round(duration_seconds * fps))
     # Snap to nearest 8*n + 1
     n = max(1, round((raw - 1) / 8))

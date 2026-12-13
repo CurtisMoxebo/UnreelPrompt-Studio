@@ -7,8 +7,8 @@ import math
 
 from app.providers.base import (
     AssetSpec,
+    ClipSpec,
     ImageProvider,
-    SceneSpec,
     ScriptPlan,
     ScriptProvider,
     VideoProvider,
@@ -42,8 +42,8 @@ class MockScriptProvider(ScriptProvider):
         if self.delay_seconds > 0:
             await asyncio.sleep(self.delay_seconds)
         target = (min_length_seconds + max_length_seconds) / 2.0
-        num_scenes = max(1, math.ceil(target / 10.0))
-        per_scene = round(min(10.0, target / num_scenes), 1)
+        num_clips = max(1, math.ceil(target / 10.0))
+        per_clip = round(min(10.0, target / num_clips), 1)
         assets = [
             AssetSpec(
                 asset_id="char_main",
@@ -56,20 +56,20 @@ class MockScriptProvider(ScriptProvider):
                 prompt=f"Cinematic {genre} setting framed in {aspect_ratio}",
             ),
         ]
-        scenes = [
-            SceneSpec(
+        clips = [
+            ClipSpec(
                 index=i,
-                script=f"Scene {i + 1}: {genre} moment with {character_type} lead and ambient sound.",
-                duration_seconds=per_scene,
+                script=f"Clip {i + 1}: {genre} moment with {character_type} lead and ambient sound.",
+                duration_seconds=per_clip,
                 asset_ids=["char_main", "loc_main"],
                 use_previous_frame=i > 0,
             )
-            for i in range(num_scenes)
+            for i in range(num_clips)
         ]
         return ScriptPlan(
             title=f"{genre.title()} {character_type.replace('_', ' ').title()} Short",
             assets=assets,
-            scenes=scenes,
+            clips=clips,
         )
 
 
@@ -98,7 +98,7 @@ class MockVideoProvider(VideoProvider):
         self.storage = storage
         self.delay_seconds = delay_seconds
 
-    async def generate_scene(
+    async def generate_clip(
         self,
         *,
         prompt: str,

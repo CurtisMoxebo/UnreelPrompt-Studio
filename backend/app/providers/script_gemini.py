@@ -69,10 +69,10 @@ class GeminiScriptProvider(ScriptProvider):
         raw = await asyncio.to_thread(_call)
         plan = parse_script_plan(raw, min_length_seconds, max_length_seconds)
         logger.info(
-            "Gemini responded in %.2fs: title=%r, assets=%d, scenes=%d",
+            "Gemini responded in %.2fs: title=%r, assets=%d, clips=%d",
             time.monotonic() - t0,
             plan.title,
             len(plan.assets),
-            len(plan.scenes),
+            len(plan.clips),
         )
         return plan

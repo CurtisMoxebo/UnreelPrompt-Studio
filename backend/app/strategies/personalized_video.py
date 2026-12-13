@@ -1,10 +1,10 @@
-"""Personalized Video strategy: user provides scene scripts (<= 10s) and image/video/prompt resources."""
+"""Personalized Video strategy: user provides clip scripts (<= 10s) and image/video/prompt resources."""
 
 from __future__ import annotations
 
 from pydantic import BaseModel
 
-from app.providers.base import AssetSpec, SceneSpec
+from app.providers.base import AssetSpec, ClipSpec
 from app.providers.registry import ProviderBundle
 from app.strategies.base import ExecutionPlan, ProgressCallback, VideoGenerationStrategy
 from app.strategies.schemas import PersonalizedVideoPayload
@@ -13,7 +13,7 @@ from app.strategies.schemas import PersonalizedVideoPayload
 class PersonalizedVideoStrategy(VideoGenerationStrategy):
     name = "personalized_video"
     label = "Personalized Video"
-    description = "Write your own scene scripts and attach images, videos, or AI image prompts."
+    description = "Write your own clip scripts and attach images, videos, or AI image prompts."
     enabled = True
     payload_model = PersonalizedVideoPayload
 
@@ -24,7 +24,7 @@ class PersonalizedVideoStrategy(VideoGenerationStrategy):
         report_progress: ProgressCallback,
     ) -> ExecutionPlan:
         assert isinstance(payload, PersonalizedVideoPayload)
-        await report_progress("Preparing your scenes and resources", 10)
+        await report_progress("Preparing your clips and resources", 10)
 
         assets_to_generate: list[AssetSpec] = []
         preexisting_assets: dict[str, str] = {}
@@ -41,15 +41,15 @@ class PersonalizedVideoStrategy(VideoGenerationStrategy):
             elif res.object_key:
                 preexisting_assets[res.resource_id] = res.object_key
 
-        scenes = [
-            SceneSpec(
+        clips = [
+            ClipSpec(
                 index=idx,
-                script=scene.script,
-                duration_seconds=scene.duration_seconds,
-                asset_ids=list(scene.resource_ids),
-                use_previous_frame=scene.use_previous_frame,
+                script=clip.script,
+                duration_seconds=clip.duration_seconds,
+                asset_ids=list(clip.resource_ids),
+                use_previous_frame=clip.use_previous_frame,
             )
-            for idx, scene in enumerate(payload.scenes)
+            for idx, clip in enumerate(payload.clips)
         ]
 
         return ExecutionPlan(
@@ -58,5 +58,5 @@ class PersonalizedVideoStrategy(VideoGenerationStrategy):
             aspect_ratio=payload.aspect_ratio,
             assets_to_generate=assets_to_generate,
             preexisting_assets=preexisting_assets,
-            scenes=scenes,
+            clips=clips,
         )

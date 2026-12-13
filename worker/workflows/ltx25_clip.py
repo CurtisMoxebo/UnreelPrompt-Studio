@@ -17,7 +17,7 @@ DEFAULT_NEGATIVE_PROMPT = (
 )
 
 
-def build_ltx25_scene_workflow(
+def build_ltx25_clip_workflow(
     prompt: str,
     duration_seconds: float = 5.0,
     aspect_ratio: str = "9:16",
@@ -26,7 +26,7 @@ def build_ltx25_scene_workflow(
     steps: int = 8,
     reference_image_name: str | None = None,
     negative_prompt: str = DEFAULT_NEGATIVE_PROMPT,
-    filename_prefix: str = "unreel_scene",
+    filename_prefix: str = "unreel_clip",
 ) -> dict[str, Any]:
     width, height = resolve_video_dimensions(aspect_ratio)
     num_frames = seconds_to_ltx_frames(duration_seconds, fps=fps)

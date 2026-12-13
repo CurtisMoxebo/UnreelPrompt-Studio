@@ -14,7 +14,7 @@ class AssetSpec:
 
 
 @dataclass
-class SceneSpec:
+class ClipSpec:
     index: int
     script: str
     duration_seconds: float
@@ -26,7 +26,7 @@ class SceneSpec:
 class ScriptPlan:
     title: str
     assets: list[AssetSpec]
-    scenes: list[SceneSpec]
+    clips: list[ClipSpec]
 
 
 class ScriptProvider(ABC):
@@ -62,7 +62,7 @@ class VideoProvider(ABC):
     last_execution_seconds: float = 0.0
 
     @abstractmethod
-    async def generate_scene(
+    async def generate_clip(
         self,
         *,
         prompt: str,

@@ -8,7 +8,7 @@ from typing import Any, Awaitable, Callable
 
 from pydantic import BaseModel
 
-from app.providers.base import AssetSpec, SceneSpec
+from app.providers.base import AssetSpec, ClipSpec
 from app.providers.registry import ProviderBundle
 
 
@@ -19,7 +19,7 @@ class ExecutionPlan:
     aspect_ratio: str
     assets_to_generate: list[AssetSpec] = field(default_factory=list)
     preexisting_assets: dict[str, str] = field(default_factory=dict)  # asset_id -> r2 object_key
-    scenes: list[SceneSpec] = field(default_factory=list)
+    clips: list[ClipSpec] = field(default_factory=list)
 
 
 ProgressCallback = Callable[[str, int], Awaitable[None]]

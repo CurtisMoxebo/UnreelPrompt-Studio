@@ -9,7 +9,7 @@ from typing import Any, Callable
 from comfy_client import ComfyClient
 from storage import WorkerStorage
 from workflows.flux_image import build_flux_image_workflow
-from workflows.ltx25_scene import build_ltx25_scene_workflow
+from workflows.ltx25_clip import build_ltx25_clip_workflow
 
 TaskHandler = Callable[[dict[str, Any], ComfyClient, WorkerStorage], dict[str, Any]]
 TASK_REGISTRY: dict[str, TaskHandler] = {}
@@ -52,7 +52,7 @@ def handle_generate_video(
             local_ref = storage.download_file(ref_key, Path(tmpdir) / Path(ref_key).name)
             ref_image_name = comfy.upload_input_file(local_ref)
 
-        workflow = build_ltx25_scene_workflow(
+        workflow = build_ltx25_clip_workflow(
             prompt=payload["prompt"],
             duration_seconds=float(payload.get("duration_seconds", 5.0)),
             aspect_ratio=payload.get("aspect_ratio", "9:16"),

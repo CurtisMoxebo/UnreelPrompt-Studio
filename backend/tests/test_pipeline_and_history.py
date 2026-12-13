@@ -117,7 +117,7 @@ def test_personalized_video_with_uploaded_image_and_prompt_resource(client: Test
                 {"resource_id": "img_1", "kind": "image", "label": "Hero", "object_key": uploaded_key},
                 {"resource_id": "bg_1", "kind": "prompt", "label": "City", "prompt": "Neon rainy street at night"},
             ],
-            "scenes": [
+            "clips": [
                 {"script": "Hero sprints down neon alley.", "duration_seconds": 6, "resource_ids": ["img_1"], "use_previous_frame": False},
                 {"script": "Hero leaps over a puddle.", "duration_seconds": 8, "resource_ids": ["bg_1"], "use_previous_frame": True},
             ],
