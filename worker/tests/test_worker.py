@@ -47,10 +47,17 @@ def test_aspect_ratio_dimensions() -> None:
 
 def test_flux_workflow_structure() -> None:
     wf = build_flux_image_workflow("a cinematic hero portrait", aspect_ratio="16:9", seed=7)
-    assert wf["2"]["inputs"]["text"] == "a cinematic hero portrait"
-    assert wf["4"]["inputs"]["width"] == 1280
-    assert wf["4"]["inputs"]["height"] == 768
-    assert wf["5"]["inputs"]["seed"] == 7
+    assert wf["1"]["class_type"] == "UNETLoader"
+    assert wf["1"]["inputs"]["unet_name"] == "flux1-krea-dev_fp8_scaled.safetensors"
+    assert wf["2"]["class_type"] == "DualCLIPLoader"
+    assert wf["3"]["class_type"] == "VAELoader"
+    assert wf["4"]["inputs"]["text"] == "a cinematic hero portrait"
+    assert wf["5"]["class_type"] == "FluxGuidance"
+    assert wf["6"]["class_type"] == "ConditioningZeroOut"
+    assert wf["7"]["inputs"]["width"] == 1280
+    assert wf["7"]["inputs"]["height"] == 768
+    assert wf["8"]["inputs"]["seed"] == 7
+    assert wf["8"]["inputs"]["steps"] == 20
 
 
 def test_ltx25_workflow_text_and_image_modes() -> None:

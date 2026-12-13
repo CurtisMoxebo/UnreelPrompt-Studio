@@ -31,7 +31,7 @@ def handle_generate_image(
         prompt=payload["prompt"],
         aspect_ratio=payload.get("aspect_ratio", "9:16"),
         seed=int(payload.get("seed", 42)),
-        steps=int(payload.get("steps", 4)),
+        steps=int(payload.get("steps", 20)),
     )
     outputs = comfy.execute_workflow(workflow, timeout_seconds=360)
     if not outputs:

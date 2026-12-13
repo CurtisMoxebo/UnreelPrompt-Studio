@@ -81,11 +81,46 @@ download_file "Lightricks/LTX-2.5" \
   "latent_upscale_models/ltx-2.5-latent-temporal-upscaler-x2-bf16-1.0.safetensors" \
   "${MODELS_ROOT}"
 
-echo "=== 2/2: Downloading Flux.1-schnell fp8 (Comfy-Org/flux1-schnell) ==="
-# Single-file fp8 checkpoint (~17.2 GB)
-download_file "Comfy-Org/flux1-schnell" \
-  "flux1-schnell-fp8.safetensors" \
-  "${MODELS_ROOT}/checkpoints"
+download_to_path() {
+  local repo="$1"
+  local remote_path="$2"
+  local target_path="$3"
+  echo "==> Downloading ${repo}/${remote_path} -> ${target_path} ..."
+  "${PYTHON_BIN}" - "$repo" "$remote_path" "$target_path" <<'PY'
+import os, shutil, sys
+from pathlib import Path
+from huggingface_hub import hf_hub_download
+
+repo_id, filename, target_path = sys.argv[1], sys.argv[2], Path(sys.argv[3])
+target_path.parent.mkdir(parents=True, exist_ok=True)
+cached = hf_hub_download(
+    repo_id=repo_id,
+    filename=filename,
+    token=os.environ.get("HF_TOKEN") or None,
+)
+shutil.copyfile(cached, target_path)
+print(f"    Saved -> {target_path}")
+PY
+}
+
+echo "=== 2/2: Downloading FLUX.1-Krea-dev fp8 (~17.6 GB total) ==="
+# Diffusion model (~11.9 GB)
+download_to_path "Comfy-Org/Flux-1-Krea-Dev" \
+  "split_files/diffusion_models/flux1-krea-dev_fp8_scaled.safetensors" \
+  "${MODELS_ROOT}/diffusion_models/flux1-krea-dev_fp8_scaled.safetensors"
+
+# Text encoders: T5-XXL fp8 scaled (~5.16 GB) + CLIP-L (~0.24 GB)
+download_to_path "comfyanonymous/flux_text_encoders" \
+  "t5xxl_fp8_e4m3fn_scaled.safetensors" \
+  "${MODELS_ROOT}/text_encoders/t5xxl_fp8_e4m3fn_scaled.safetensors"
+download_to_path "comfyanonymous/flux_text_encoders" \
+  "clip_l.safetensors" \
+  "${MODELS_ROOT}/text_encoders/clip_l.safetensors"
+
+# FLUX VAE (~0.33 GB)
+download_to_path "Comfy-Org/Lumina-Image-2" \
+  "split_files/vae/ae.safetensors" \
+  "${MODELS_ROOT}/vae/ae.safetensors"
 
 echo "=== Done! Disk usage ==="
 du -sh "${MODELS_ROOT}"/*
