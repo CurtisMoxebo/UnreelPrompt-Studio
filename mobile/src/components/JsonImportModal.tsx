@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -12,6 +12,8 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
+import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
 import { colors, radii, spacing } from "../theme/tokens";
 import type { PersonalizedResourceInput } from "../types";
 import {
@@ -34,8 +36,18 @@ export function JsonImportModal({
   onClose,
   onApply,
 }: Props) {
-  const [text, setText] = useState(PERSONALIZED_JSON_TEMPLATE);
+  const textRef = useRef<string>(PERSONALIZED_JSON_TEMPLATE);
+  const [defaultText, setDefaultText] = useState(PERSONALIZED_JSON_TEMPLATE);
+  const [editorKey, setEditorKey] = useState(0);
+  const [charCount, setCharCount] = useState(PERSONALIZED_JSON_TEMPLATE.length);
   const [copied, setCopied] = useState(false);
+
+  const replaceEditorText = (next: string) => {
+    textRef.current = next;
+    setDefaultText(next);
+    setCharCount(next.length);
+    setEditorKey((k) => k + 1);
+  };
 
   const handleCopyTemplate = async () => {
     await Clipboard.setStringAsync(PERSONALIZED_JSON_TEMPLATE);
@@ -49,11 +61,26 @@ export function JsonImportModal({
       Alert.alert("Clipboard Empty", "Copy your JSON first, then tap Paste.");
       return;
     }
-    setText(pasted);
+    replaceEditorText(pasted);
+  };
+
+  const handlePickJsonFile = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ["application/json", "text/plain", "*/*"],
+        multiple: false,
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled || !result.assets.length) return;
+      const content = await FileSystem.readAsStringAsync(result.assets[0].uri);
+      replaceEditorText(content);
+    } catch (err) {
+      Alert.alert("Could not read file", (err as Error).message);
+    }
   };
 
   const handleValidate = () => {
-    const result = parsePersonalizedJson(text, existingResources);
+    const result = parsePersonalizedJson(textRef.current, existingResources);
     if (!result.ok) {
       Alert.alert("Invalid JSON", result.error);
       return;
@@ -83,7 +110,7 @@ export function JsonImportModal({
 
           <Text style={styles.hint}>
             Use resource numbers (1 = first resource, 2 = second, etc.). Currently{" "}
-            {existingResources.length} resource(s) added.
+            {existingResources.length} resource(s) added • {charCount.toLocaleString()} chars.
           </Text>
 
           <View style={styles.toolbar}>
@@ -102,27 +129,37 @@ export function JsonImportModal({
               <Text style={styles.toolText}>Paste</Text>
             </Pressable>
             <Pressable
-              onPress={() => setText(PERSONALIZED_JSON_TEMPLATE)}
+              onPress={handlePickJsonFile}
+              style={styles.toolBtn}
+            >
+              <Text style={styles.toolText}>Pick File</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => replaceEditorText(PERSONALIZED_JSON_TEMPLATE)}
               style={styles.toolBtn}
             >
               <Text style={styles.toolText}>Reset</Text>
             </Pressable>
-            <Pressable onPress={() => setText("")} style={styles.toolBtn}>
+            <Pressable onPress={() => replaceEditorText("")} style={styles.toolBtn}>
               <Text style={styles.toolText}>Clear</Text>
             </Pressable>
           </View>
 
           <TextInput
+            key={editorKey}
             style={styles.editor}
             multiline
             scrollEnabled
-            maxLength={undefined}
+            textBreakStrategy="simple"
             autoCapitalize="none"
             autoCorrect={false}
             spellCheck={false}
-            value={text}
-            onChangeText={setText}
-            placeholder="Paste your JSON here..."
+            defaultValue={defaultText}
+            onChangeText={(val) => {
+              textRef.current = val;
+              setCharCount(val.length);
+            }}
+            placeholder="Paste your JSON here or tap Paste / Pick File..."
             placeholderTextColor={colors.textMuted}
           />
 
