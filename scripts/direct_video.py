@@ -20,6 +20,7 @@ import argparse
 import json
 import mimetypes
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -45,7 +46,23 @@ def _slugify(value: str) -> str:
 
 
 def _host_database_url(raw_url: str) -> str:
-    return raw_url.replace("@mariadb:", "@127.0.0.1:")
+    url = raw_url.replace("@mariadb:", "@127.0.0.1:")
+    # Auto-detect the published host port from docker compose (e.g. 3307 when 3306 is busy)
+    try:
+        out = subprocess.check_output(
+            ["docker", "compose", "port", "mariadb", "3306"],
+            cwd=REPO_ROOT,
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        ).strip()
+        if out:
+            port = out.rsplit(":", 1)[-1]
+            if port.isdigit():
+                url = re.sub(r"@127\.0\.0\.1:\d+/", f"@127.0.0.1:{port}/", url)
+    except Exception:
+        pass
+    return url
 
 
 def _resolve_user_token(api_url: str, email: str | None) -> tuple[str, str]:

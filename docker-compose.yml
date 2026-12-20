@@ -9,7 +9,7 @@ services:
       MARIADB_USER: ${MARIADB_USER:-unreel}
       MARIADB_PASSWORD: ${MARIADB_PASSWORD:-unreel_dev_pass}
     ports:
-      - "${MARIADB_PORT:-3306}:3306"
+      - "${MARIADB_PORT:-3307}:3306"
     volumes:
       - mariadb_data:/var/lib/mysql
     healthcheck:
