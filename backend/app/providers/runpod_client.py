@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 
 from app.config import Settings
-from app.providers.base import ImageProvider, VideoProvider
+from app.providers.base import AudioResult, ImageProvider, TTSProvider, VideoProvider
 
 logger = logging.getLogger("unreel.runpod")
 
@@ -124,6 +124,40 @@ class RunPodImageProvider(ImageProvider):
         return str(output.get("output_key", output_key))
 
 
+class RunPodTTSProvider(TTSProvider):
+    def __init__(self, settings: Settings) -> None:
+        self._client = RunPodClient(settings)
+        self.last_execution_seconds = 0.0
+
+    async def generate_audio(
+        self,
+        *,
+        text: str,
+        output_key: str,
+        language: str = "English",
+        instruct: str = "",
+        ref_audio_key: str | None = None,
+        ref_text: str | None = None,
+    ) -> AudioResult:
+        payload: dict[str, Any] = {
+            "task": "generate_audio",
+            "text": text,
+            "output_key": output_key,
+            "language": language,
+            "instruct": instruct,
+        }
+        if ref_audio_key:
+            payload["ref_audio_key"] = ref_audio_key
+        if ref_text:
+            payload["ref_text"] = ref_text
+        output, exec_sec = await self._client.run_and_wait(payload)
+        self.last_execution_seconds = exec_sec
+        return AudioResult(
+            object_key=str(output.get("output_key", output_key)),
+            duration_seconds=float(output.get("duration_seconds", 3.0)),
+        )
+
+
 class RunPodVideoProvider(VideoProvider):
     def __init__(self, settings: Settings) -> None:
         self._client = RunPodClient(settings)
@@ -139,6 +173,7 @@ class RunPodVideoProvider(VideoProvider):
         reference_image_key: str | None = None,
         reference_image_keys: list[str] | None = None,
         previous_frame_key: str | None = None,
+        audio_key: str | None = None,
         seed: int = 42,
     ) -> str:
         payload: dict[str, Any] = {
@@ -157,6 +192,8 @@ class RunPodVideoProvider(VideoProvider):
             payload["reference_image_keys"] = refs
         if previous_frame_key:
             payload["previous_frame_key"] = previous_frame_key
+        if audio_key:
+            payload["audio_key"] = audio_key
         output, exec_sec = await self._client.run_and_wait(payload)
         self.last_execution_seconds = exec_sec
         return str(output.get("output_key", output_key))

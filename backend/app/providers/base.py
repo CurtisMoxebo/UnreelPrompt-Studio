@@ -14,6 +14,21 @@ class AssetSpec:
 
 
 @dataclass
+class VoiceProfile:
+    voice_id: str
+    voice_description: str = ""
+    language: str = "English"
+    ref_audio_key: str | None = None
+    ref_text: str | None = None
+
+
+@dataclass
+class AudioResult:
+    object_key: str
+    duration_seconds: float
+
+
+@dataclass
 class ClipSpec:
     index: int
     script: str
@@ -21,6 +36,11 @@ class ClipSpec:
     asset_ids: list[str] = field(default_factory=list)
     use_previous_frame: bool = False
     keyframe_prompt: str | None = None
+    speaker: str | None = None
+    dialogue: str | None = None
+    voice_instruct: str | None = None
+    lead_in_seconds: float = 0.25
+    tail_seconds: float = 0.75
 
 
 @dataclass
@@ -77,6 +97,23 @@ class ImageProvider(ABC):
         )
 
 
+class TTSProvider(ABC):
+    last_execution_seconds: float = 0.0
+
+    @abstractmethod
+    async def generate_audio(
+        self,
+        *,
+        text: str,
+        output_key: str,
+        language: str = "English",
+        instruct: str = "",
+        ref_audio_key: str | None = None,
+        ref_text: str | None = None,
+    ) -> AudioResult:
+        ...
+
+
 class VideoProvider(ABC):
     last_execution_seconds: float = 0.0
 
@@ -91,6 +128,7 @@ class VideoProvider(ABC):
         reference_image_key: str | None = None,
         reference_image_keys: list[str] | None = None,
         previous_frame_key: str | None = None,
+        audio_key: str | None = None,
         seed: int = 42,
     ) -> str:
         ...

@@ -69,12 +69,24 @@ class PersonalizedResource(BaseModel):
         return self
 
 
+class VoiceSpec(BaseModel):
+    voice_description: str = Field(default="", max_length=1000)
+    language: str = Field(default="English", max_length=32)
+    ref_audio_key: str | None = Field(default=None, max_length=512)
+    ref_text: str | None = Field(default=None, max_length=1000)
+
+
 class PersonalizedClipInput(BaseModel):
     script: str = Field(min_length=3, max_length=10000)
     duration_seconds: float = Field(default=5.0, gt=0, le=10.0)
     resource_ids: list[str] = Field(default_factory=list)
     use_previous_frame: bool = False
     keyframe_prompt: str | None = Field(default=None, max_length=3000)
+    speaker: str | None = Field(default=None, max_length=64)
+    dialogue: str | None = Field(default=None, max_length=2000)
+    voice_instruct: str | None = Field(default=None, max_length=1000)
+    lead_in_seconds: float = Field(default=0.25, ge=0.0, le=3.0)
+    tail_seconds: float = Field(default=0.75, ge=0.0, le=4.0)
 
 
 class PersonalizedVideoPayload(BaseModel):
@@ -83,6 +95,7 @@ class PersonalizedVideoPayload(BaseModel):
     style_guide: str = Field(default="", max_length=3000)
     audio_guide: str = Field(default="", max_length=3000)
     seed: int | None = Field(default=None, ge=0, le=2147483647)
+    voice_cast: dict[str, VoiceSpec] = Field(default_factory=dict)
     resources: list[PersonalizedResource] = Field(default_factory=list)
     clips: list[PersonalizedClipInput] = Field(min_length=1, max_length=60)
     phone_model: str = Field(default="Unknown Device", max_length=128)

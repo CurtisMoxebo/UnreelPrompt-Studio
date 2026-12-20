@@ -102,6 +102,58 @@ class FFmpegStitcher:
         output_image_path.write_bytes(TINY_PNG)
         return output_image_path
 
+    def pad_audio_to_duration(
+        self,
+        input_wav: Path,
+        output_wav: Path,
+        *,
+        lead_in_seconds: float,
+        target_duration_seconds: float,
+    ) -> Path:
+        """Pad TTS audio with clean lead-in silence and trailing hold to exact clip duration."""
+        output_wav.parent.mkdir(parents=True, exist_ok=True)
+        if self._has_ffmpeg():
+            delay_ms = max(0, int(round(lead_in_seconds * 1000)))
+            filters = []
+            if delay_ms > 0:
+                filters.append(f"adelay={delay_ms}|{delay_ms}")
+            filters.extend(
+                [
+                    "aresample=48000",
+                    "aformat=sample_fmts=s16:channel_layouts=stereo",
+                    "apad",
+                    f"atrim=0:{target_duration_seconds:.6f}",
+                ]
+            )
+            cmd = [
+                self.ffmpeg_bin,
+                "-y",
+                "-i",
+                str(input_wav),
+                "-af",
+                ",".join(filters),
+                "-c:a",
+                "pcm_s16le",
+                str(output_wav),
+            ]
+            result = subprocess.run(cmd, capture_output=True)
+            if result.returncode == 0 and output_wav.exists() and output_wav.stat().st_size > 0:
+                logger.info(
+                    "Padded TTS audio %s -> %s (lead_in=%.2fs, target=%.2fs)",
+                    input_wav.name,
+                    output_wav.name,
+                    lead_in_seconds,
+                    target_duration_seconds,
+                )
+                return output_wav
+            logger.warning(
+                "FFmpeg audio padding failed (rc=%s), copying raw WAV: %s",
+                result.returncode,
+                result.stderr.decode("utf-8", errors="ignore")[-300:],
+            )
+        shutil.copyfile(input_wav, output_wav)
+        return output_wav
+
     def _build_locked_concat_filter(self, durations: list[float | None]) -> str:
         """Build an A/V-locked FFmpeg filter_complex with zero cumulative sync drift.
 

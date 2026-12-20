@@ -7,10 +7,12 @@ import math
 
 from app.providers.base import (
     AssetSpec,
+    AudioResult,
     ClipSpec,
     ImageProvider,
     ScriptPlan,
     ScriptProvider,
+    TTSProvider,
     VideoProvider,
 )
 from app.storage.r2 import StorageProvider
@@ -24,6 +26,12 @@ TINY_PNG = (
 
 # Minimal placeholder MP4 header bytes for unit tests when ffmpeg is unavailable
 TINY_MP4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"
+
+# Minimal valid 44-byte silent PCM WAV header for TTS unit tests
+TINY_WAV = (
+    b"RIFF$\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00"
+    b"\xc0]\x00\x00\x80\xbb\x00\x00\x02\x00\x10\x00data\x00\x00\x00\x00"
+)
 
 
 class MockScriptProvider(ScriptProvider):
@@ -108,6 +116,29 @@ class MockImageProvider(ImageProvider):
         return output_key
 
 
+class MockTTSProvider(TTSProvider):
+    def __init__(self, storage: StorageProvider, delay_seconds: float = 0.0) -> None:
+        self.storage = storage
+        self.delay_seconds = delay_seconds
+
+    async def generate_audio(
+        self,
+        *,
+        text: str,
+        output_key: str,
+        language: str = "English",
+        instruct: str = "",
+        ref_audio_key: str | None = None,
+        ref_text: str | None = None,
+    ) -> AudioResult:
+        if self.delay_seconds > 0:
+            await asyncio.sleep(self.delay_seconds)
+        self.storage.upload_bytes(TINY_WAV, output_key, content_type="audio/wav")
+        self.last_execution_seconds = 0.8
+        est_dur = round(min(8.5, max(1.5, len(text.split()) * 0.35)), 2)
+        return AudioResult(object_key=output_key, duration_seconds=est_dur)
+
+
 class MockVideoProvider(VideoProvider):
     def __init__(self, storage: StorageProvider, delay_seconds: float = 0.0) -> None:
         self.storage = storage
@@ -123,6 +154,7 @@ class MockVideoProvider(VideoProvider):
         reference_image_key: str | None = None,
         reference_image_keys: list[str] | None = None,
         previous_frame_key: str | None = None,
+        audio_key: str | None = None,
         seed: int = 42,
     ) -> str:
         if self.delay_seconds > 0:

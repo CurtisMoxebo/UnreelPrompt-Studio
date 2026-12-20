@@ -8,7 +8,7 @@ from typing import Any, Awaitable, Callable
 
 from pydantic import BaseModel
 
-from app.providers.base import AssetSpec, ClipSpec
+from app.providers.base import AssetSpec, ClipSpec, VoiceProfile
 from app.providers.registry import ProviderBundle
 
 
@@ -23,6 +23,7 @@ class ExecutionPlan:
     assets_to_generate: list[AssetSpec] = field(default_factory=list)
     preexisting_assets: dict[str, str] = field(default_factory=dict)  # asset_id -> r2 object_key
     preexisting_asset_kinds: dict[str, str] = field(default_factory=dict)  # asset_id -> kind
+    voice_cast: dict[str, VoiceProfile] = field(default_factory=dict)
     clips: list[ClipSpec] = field(default_factory=list)
 
 

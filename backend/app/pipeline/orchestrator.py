@@ -74,6 +74,80 @@ class VideoPipelineOrchestrator:
             else (zlib.crc32(job.job_id.encode("utf-8")) % 100000) + 1000
         )
 
+        # 1b. Audio-First TTS stage (Qwen3-TTS) — runs BEFORE ComfyUI loads Flux/LTX so zero VRAM conflict!
+        clip_audio_keys: dict[int, str] = {}
+        clips_with_dialogue = [c for c in plan.clips if c.dialogue]
+        if clips_with_dialogue and self.providers.tts is not None:
+            speaker_anchors: dict[str, tuple[str, str]] = {}
+            for vid, vp in plan.voice_cast.items():
+                if vp.ref_audio_key:
+                    speaker_anchors[vid] = (vp.ref_audio_key, vp.ref_text or "")
+
+            with tempfile.TemporaryDirectory() as audio_tmp:
+                audio_tmp_root = Path(audio_tmp)
+                for c_idx, clip in enumerate(clips_with_dialogue):
+                    await report(
+                        f"Generating locked voice audio {c_idx + 1}/{len(clips_with_dialogue)}",
+                        12 + int(((c_idx + 1) / max(1, len(clips_with_dialogue))) * 5),
+                    )
+                    speaker_id = clip.speaker or f"speaker_{clip.index}"
+                    vp = plan.voice_cast.get(speaker_id)
+                    language = vp.language if vp else "English"
+                    base_desc = vp.voice_description if vp else ""
+                    instruct = ". ".join(p for p in (base_desc, clip.voice_instruct or "") if p)
+
+                    ref_audio_key: str | None = None
+                    ref_text: str | None = None
+                    if speaker_id in speaker_anchors:
+                        ref_audio_key, ref_text = speaker_anchors[speaker_id]
+
+                    raw_wav_key = f"tmp/{job.job_id}/audio/raw_clip_{clip.index:02d}.wav"
+                    t_tts = time.monotonic()
+                    audio_res = await self.providers.tts.generate_audio(
+                        text=clip.dialogue or "",
+                        output_key=raw_wav_key,
+                        language=language,
+                        instruct=instruct,
+                        ref_audio_key=ref_audio_key,
+                        ref_text=ref_text,
+                    )
+                    tts_gpu_sec = float(getattr(self.providers.tts, "last_execution_seconds", 0.0))
+                    total_gpu_seconds += tts_gpu_sec
+                    temp_keys_to_cleanup.append(audio_res.object_key)
+
+                    # Save first synthesized line as voice anchor so all subsequent lines by this
+                    # speaker clone the exact same voice identity!
+                    if speaker_id not in speaker_anchors:
+                        speaker_anchors[speaker_id] = (audio_res.object_key, clip.dialogue or "")
+
+                    # Fit clip duration cleanly to lead_in + speech + tail (capped at 10.0s LTX max)
+                    needed_dur = round(
+                        min(10.0, max(clip.duration_seconds, clip.lead_in_seconds + audio_res.duration_seconds + clip.tail_seconds)),
+                        2,
+                    )
+                    clip.duration_seconds = needed_dur
+
+                    local_raw = self.storage.download_file(
+                        audio_res.object_key, audio_tmp_root / f"raw_{clip.index:02d}.wav"
+                    )
+                    local_padded = self.stitcher.pad_audio_to_duration(
+                        local_raw,
+                        audio_tmp_root / f"padded_{clip.index:02d}.wav",
+                        lead_in_seconds=clip.lead_in_seconds,
+                        target_duration_seconds=clip.duration_seconds,
+                    )
+                    padded_key = f"tmp/{job.job_id}/audio/clip_{clip.index:02d}.wav"
+                    self.storage.upload_file(local_padded, padded_key, content_type="audio/wav")
+                    temp_keys_to_cleanup.append(padded_key)
+                    clip_audio_keys[clip.index] = padded_key
+
+                    mode = "voice_clone" if ref_audio_key else "voice_design"
+                    job.add_log(
+                        f"Generated TTS audio for clip {clip.index + 1} (speaker={speaker_id}, mode={mode}, "
+                        f"speech={audio_res.duration_seconds:.2f}s -> clip={clip.duration_seconds:.2f}s) "
+                        f"in {time.monotonic() - t_tts:.2f}s (gpu={tts_gpu_sec:.2f}s)"
+                    )
+
         # 2. Generate reference images (characters, locations, prompt resources)
         job.set_step("assets", "in_progress")
         total_assets = len(plan.assets_to_generate)
@@ -234,11 +308,12 @@ class VideoPipelineOrchestrator:
                 prompt_parts = [p for p in (plan.style_guide, plan.audio_guide, clip.script) if p]
                 clip_prompt = "\n\n".join(prompt_parts)
 
+                clip_audio_key = clip_audio_keys.get(idx)
                 clip_key = f"tmp/{job.job_id}/clips/clip_{idx:02d}.mp4"
                 job.add_log(
                     f"Submitting clip {idx + 1}/{total_clips} to video provider "
                     f"(duration={clip.duration_seconds}s, prev_frame={bool(prev_frame_key)}, "
-                    f"keyframe={idx in composed_keyframes}, refs={len(ref_keys)})"
+                    f"keyframe={idx in composed_keyframes}, audio_locked={bool(clip_audio_key)}, refs={len(ref_keys)})"
                 )
                 t_clip = time.monotonic()
                 out_key = await self.providers.video.generate_clip(
@@ -248,6 +323,7 @@ class VideoPipelineOrchestrator:
                     output_key=clip_key,
                     reference_image_keys=ref_keys,
                     previous_frame_key=prev_frame_key,
+                    audio_key=clip_audio_key,
                     seed=base_seed + 100 + idx,
                 )
                 clip_gpu_sec = float(getattr(self.providers.video, "last_execution_seconds", 0.0))

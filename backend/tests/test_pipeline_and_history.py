@@ -149,7 +149,7 @@ def test_personalized_video_with_uploaded_image_and_prompt_resource(client: Test
     assert final["status"] == "completed", final
     assert any("Composed keyframe for clip 1 from 2 refs" in line for line in final["logs"])
     assert any("Generated opening still for clip 3" in line for line in final["logs"])
-    assert any("prev_frame=True, keyframe=False, refs=2" in line for line in final["logs"])
+    assert any("prev_frame=True, keyframe=False, audio_locked=False, refs=2" in line for line in final["logs"])
 
     videos = client.get("/videos", headers=headers).json()
     assert len(videos) == 1
@@ -157,6 +157,54 @@ def test_personalized_video_with_uploaded_image_and_prompt_resource(client: Test
     assert videos[0]["video_type"] == "personalized_video"
     assert videos[0]["length_seconds"] == 19.0
     assert videos[0]["aspect_ratio"] == "16:9"
+
+
+def test_audio_first_tts_voice_design_and_cross_clip_voice_clone(client: TestClient) -> None:
+    headers = register_and_get_headers(client, email="voice@example.com", username="voicedir")
+    start = client.post(
+        "/generate/personalized_video",
+        headers=headers,
+        json={
+            "title": "Locked Voices Comedy",
+            "aspect_ratio": "9:16",
+            "voice_cast": {
+                "dad": {"voice_description": "Rich expressive 56-year-old father baritone"},
+                "son": {"voice_description": "Clear 24-year-old young man voice"},
+            },
+            "clips": [
+                {
+                    "script": "Father smirks at son.",
+                    "duration_seconds": 5,
+                    "speaker": "dad",
+                    "dialogue": "She is shouting for a doctor, not a software engineer!",
+                    "voice_instruct": "Smug dramatic tone",
+                },
+                {
+                    "script": "Son protests urgently.",
+                    "duration_seconds": 5,
+                    "use_previous_frame": True,
+                    "speaker": "son",
+                    "dialogue": "Dad, seriously, this is not the time!",
+                },
+                {
+                    "script": "Father drops deadpan punchline.",
+                    "duration_seconds": 5,
+                    "use_previous_frame": True,
+                    "speaker": "dad",
+                    "dialogue": "Go ahead and save him as a PDF.",
+                    "voice_instruct": "Cold deadpan delivery",
+                },
+            ],
+        },
+    )
+    assert start.status_code == 202
+    final = _wait_for_job(client, headers, start.json()["job_id"])
+    assert final["status"] == "completed", final
+    # Clip 1 designs Dad's voice; Clip 2 designs Son's voice; Clip 3 automatically clones Dad's voice!
+    assert any("clip 1 (speaker=dad, mode=voice_design" in line for line in final["logs"])
+    assert any("clip 2 (speaker=son, mode=voice_design" in line for line in final["logs"])
+    assert any("clip 3 (speaker=dad, mode=voice_clone" in line for line in final["logs"])
+    assert any("audio_locked=True" in line for line in final["logs"])
 
 
 def test_retry_failed_job_endpoint(client: TestClient) -> None:

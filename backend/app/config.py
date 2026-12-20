@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     script_provider: str = "gemini"
     image_provider: str = "runpod"
     video_provider: str = "runpod"
+    tts_provider: str = "runpod"
     storage_provider: str = "r2"
 
     # Gemini API (external script LLM)

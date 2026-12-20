@@ -12,6 +12,7 @@ from app.main import create_app
 from app.providers.mock_providers import (
     MockImageProvider,
     MockScriptProvider,
+    MockTTSProvider,
     MockVideoProvider,
 )
 from app.providers.registry import ProviderBundle
@@ -29,6 +30,7 @@ def test_app(tmp_path: Path):
         script_provider="mock",
         image_provider="mock",
         video_provider="mock",
+        tts_provider="mock",
         storage_provider="local",
         local_storage_dir=str(storage_dir),
     )
@@ -37,6 +39,7 @@ def test_app(tmp_path: Path):
         script=MockScriptProvider(),
         image=MockImageProvider(storage),
         video=MockVideoProvider(storage),
+        tts=MockTTSProvider(storage),
     )
     return create_app(settings=settings, storage=storage, providers=providers)
 

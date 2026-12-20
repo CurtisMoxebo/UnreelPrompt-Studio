@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from app.providers.base import AssetSpec, ClipSpec
+from app.providers.base import AssetSpec, ClipSpec, VoiceProfile
 from app.providers.registry import ProviderBundle
 from app.strategies.base import ExecutionPlan, ProgressCallback, VideoGenerationStrategy
 from app.strategies.schemas import PersonalizedVideoPayload
@@ -43,6 +43,17 @@ class PersonalizedVideoStrategy(VideoGenerationStrategy):
                 preexisting_assets[res.resource_id] = res.object_key
                 preexisting_asset_kinds[res.resource_id] = res.kind
 
+        voice_cast = {
+            vid: VoiceProfile(
+                voice_id=vid,
+                voice_description=spec.voice_description.strip(),
+                language=spec.language,
+                ref_audio_key=spec.ref_audio_key,
+                ref_text=spec.ref_text.strip() if spec.ref_text else None,
+            )
+            for vid, spec in payload.voice_cast.items()
+        }
+
         clips = [
             ClipSpec(
                 index=idx,
@@ -51,6 +62,11 @@ class PersonalizedVideoStrategy(VideoGenerationStrategy):
                 asset_ids=list(clip.resource_ids),
                 use_previous_frame=clip.use_previous_frame,
                 keyframe_prompt=clip.keyframe_prompt.strip() if clip.keyframe_prompt else None,
+                speaker=clip.speaker.strip() if clip.speaker else None,
+                dialogue=clip.dialogue.strip() if clip.dialogue else None,
+                voice_instruct=clip.voice_instruct.strip() if clip.voice_instruct else None,
+                lead_in_seconds=clip.lead_in_seconds,
+                tail_seconds=clip.tail_seconds,
             )
             for idx, clip in enumerate(payload.clips)
         ]
@@ -65,5 +81,6 @@ class PersonalizedVideoStrategy(VideoGenerationStrategy):
             assets_to_generate=assets_to_generate,
             preexisting_assets=preexisting_assets,
             preexisting_asset_kinds=preexisting_asset_kinds,
+            voice_cast=voice_cast,
             clips=clips,
         )
