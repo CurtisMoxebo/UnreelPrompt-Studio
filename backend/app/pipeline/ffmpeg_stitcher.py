@@ -135,7 +135,11 @@ class FFmpegStitcher:
             parts.append(",".join(audio_chain) + f"[a{i}]")
             concat_inputs.append(f"[v{i}][a{i}]")
 
-        parts.append(f"{''.join(concat_inputs)}concat=n={count}:v=1:a=1[vout][a_cat]")
+        parts.append(f"{''.join(concat_inputs)}concat=n={count}:v=1:a=1[v_cat][a_cat]")
+        # Center-crop 1088x1920 -> exact 1080x1920 (9:16) or 1920x1088 -> 1920x1080 (16:9) for social platforms
+        parts.append(
+            "[v_cat]crop='if(gt(iw,ih),min(iw,1920),min(iw,1080))':'if(gt(iw,ih),min(ih,1080),min(ih,1920))'[vout]"
+        )
         # Normalize loudness, then resample explicitly back to 48 kHz (loudnorm defaults to 96/192 kHz)
         parts.append("[a_cat]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[aout]")
         return ";".join(parts)
@@ -145,6 +149,39 @@ class FFmpegStitcher:
             raise ValueError("Cannot stitch an empty list of clips")
         output_path.parent.mkdir(parents=True, exist_ok=True)
         if len(clip_paths) == 1:
+            if self._has_ffmpeg():
+                cmd_single = [
+                    self.ffmpeg_bin,
+                    "-y",
+                    "-i",
+                    str(clip_paths[0].resolve()),
+                    "-vf",
+                    "crop='if(gt(iw,ih),min(iw,1920),min(iw,1080))':'if(gt(iw,ih),min(ih,1080),min(ih,1920))'",
+                    "-af",
+                    "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000",
+                    "-c:v",
+                    "libx264",
+                    "-crf",
+                    "18",
+                    "-preset",
+                    "medium",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-c:a",
+                    "aac",
+                    "-ar",
+                    "48000",
+                    "-ac",
+                    "2",
+                    "-b:a",
+                    "192k",
+                    "-movflags",
+                    "+faststart",
+                    str(output_path),
+                ]
+                res = subprocess.run(cmd_single, capture_output=True)
+                if res.returncode == 0 and output_path.exists() and output_path.stat().st_size > 0:
+                    return output_path
             shutil.copyfile(clip_paths[0], output_path)
             return output_path
 
