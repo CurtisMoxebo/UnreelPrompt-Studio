@@ -12,8 +12,9 @@ LTX_VIDEO_VAE = "ltx-2.5-video-vae-bf16.safetensors"
 LTX_AUDIO_VAE = "ltx-2.5-audio-vae-bf16.safetensors"
 LTX_SPATIAL_UPSCALER = "ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors"
 
-# Official Lightricks 8-step distilled sigma schedule for LTX-2.5 Stage 1
+# Official Lightricks distilled sigma schedules for LTX-2.5 Stage 1 (8 steps) & Stage 2 refinement (3 steps)
 LTX_DISTILLED_SIGMAS_STAGE1 = "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0"
+LTX_DISTILLED_SIGMAS_STAGE2 = "0.85, 0.7250, 0.4219, 0.0"
 
 DEFAULT_NEGATIVE_PROMPT = (
     "blurry, out of focus, distorted face, deformed hands, extra fingers, morphing identity, "
@@ -194,7 +195,8 @@ def build_ltx25_clip_workflow(
     # Always preserve Stage 1's clean audio_latent directly without re-noising
     audio_latent_ref: list[Any] = ["13", 1]
 
-    # Stage 2: 2x Learned Latent Spatial Upscaler (544x960 -> 1088x1920) on video only
+    # Stage 2: 2x Learned Latent Spatial Upscaler (544x960 -> 1088x1920) + 3-step official distilled refinement
+    # Audio decode STILL uses Stage 1's untouched `audio_latent_ref` (["13", 1]) so lip-sync stays crystal clear.
     if enable_upscale:
         workflow.update(
             {
@@ -210,9 +212,38 @@ def build_ltx25_clip_workflow(
                         "vae": ["3", 0],
                     },
                 },
+                "21": {
+                    "class_type": "LTXVConcatAVLatent",
+                    "inputs": {
+                        "video_latent": ["20", 0],
+                        "audio_latent": audio_latent_ref,
+                    },
+                },
+                "29": {
+                    "class_type": "RandomNoise",
+                    "inputs": {"noise_seed": seed + 1},
+                },
+                "30": {
+                    "class_type": "ManualSigmas",
+                    "inputs": {"sigmas": LTX_DISTILLED_SIGMAS_STAGE2},
+                },
+                "22": {
+                    "class_type": "SamplerCustomAdvanced",
+                    "inputs": {
+                        "noise": ["29", 0],
+                        "guider": ["28", 0],
+                        "sampler": ["26", 0],
+                        "sigmas": ["30", 0],
+                        "latent_image": ["21", 0],
+                    },
+                },
+                "23": {
+                    "class_type": "LTXVSeparateAVLatent",
+                    "inputs": {"av_latent": ["22", 0]},
+                },
             }
         )
-        video_latent_ref = ["20", 0]
+        video_latent_ref = ["23", 0]
 
     # Decode video (tiled for VRAM safety at Full HD) + untouched Stage 1 audio, mux & save
     workflow.update(

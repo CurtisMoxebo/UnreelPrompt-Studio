@@ -91,11 +91,15 @@ def test_ltx25_workflow_text_and_image_modes() -> None:
     # Official 8-step distilled ManualSigmas + SamplerCustomAdvanced
     assert t2v["27"]["class_type"] == "ManualSigmas"
     assert t2v["12"]["class_type"] == "SamplerCustomAdvanced"
-    # 2x spatial upscaler feeds VAEDecodeTiled directly; Stage 1 audio_latent is preserved untouched
+    # 2x spatial upscaler + 3-step official Stage 2 distilled refinement feeds VAEDecodeTiled;
+    # Stage 1 audio_latent (["13", 1]) is preserved untouched for clean lip-sync
     assert t2v["19"]["class_type"] == "LatentUpscaleModelLoader"
     assert t2v["20"]["class_type"] == "LTXVLatentUpsampler"
+    assert t2v["30"]["class_type"] == "ManualSigmas"
+    assert t2v["22"]["class_type"] == "SamplerCustomAdvanced"
+    assert t2v["23"]["class_type"] == "LTXVSeparateAVLatent"
     assert t2v["14"]["class_type"] == "VAEDecodeTiled"
-    assert t2v["14"]["inputs"]["samples"] == ["20", 0]
+    assert t2v["14"]["inputs"]["samples"] == ["23", 0]
     assert t2v["15"]["inputs"]["samples"] == ["13", 1]
     assert t2v["16"]["class_type"] == "CreateVideo"
     assert t2v["17"]["class_type"] == "SaveVideo"
