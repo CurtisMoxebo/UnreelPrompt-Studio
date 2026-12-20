@@ -118,6 +118,60 @@ def test_ltx25_workflow_text_and_image_modes() -> None:
     assert all(n["class_type"] != "LTXVAddGuide" for n in i2v.values())
 
 
+def test_ltx25_workflow_frozen_audio_lipsync_mode() -> None:
+    wf = build_ltx25_clip_workflow(
+        "Father delivers deadpan punchline on airplane",
+        duration_seconds=6,
+        aspect_ratio="9:16",
+        previous_frame_name="prev_last.png",
+        input_audio_name="clip_03.wav",
+    )
+    assert "10" not in wf  # No LTXVEmptyLatentAudio when input WAV is supplied
+    assert "15" not in wf  # Raw uncompressed WAV muxed directly instead of lossy AudioVAE decode
+    assert wf["31"]["class_type"] == "LoadAudio"
+    assert wf["31"]["inputs"]["audio"] == "clip_03.wav"
+    assert wf["32"]["class_type"] == "LTXVAudioVAEEncode"
+    assert wf["33"]["class_type"] == "SolidMask"
+    assert wf["33"]["inputs"]["value"] == 0.0
+    assert wf["34"]["class_type"] == "SetLatentNoiseMask"
+    assert wf["11"]["inputs"]["audio_latent"] == ["34", 0]
+    assert wf["21"]["inputs"]["audio_latent"] == ["34", 0]
+    assert wf["16"]["inputs"]["audio"] == ["31", 0]
+
+
+def test_dispatch_job_routes_generate_audio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import handler as worker_handler
+
+    fake_tts = MagicMock()
+
+    def _fake_synth(*, text: str, output_path: Path, **kwargs):
+        output_path.write_bytes(b"RIFF....WAVE")
+        return 4.25
+
+    fake_tts.synthesize.side_effect = _fake_synth
+    monkeypatch.setattr(worker_handler, "get_tts_engine", lambda: fake_tts)
+
+    comfy = MagicMock()
+    storage = MagicMock()
+    res = dispatch_job(
+        {
+            "task": "generate_audio",
+            "text": "Save him as a PDF.",
+            "instruct": "Dry deadpan baritone",
+            "output_key": "tmp/clip_03.wav",
+        },
+        comfy=comfy,
+        storage=storage,
+    )
+    assert res == {
+        "output_key": "tmp/clip_03.wav",
+        "duration_seconds": 4.25,
+        "task": "generate_audio",
+    }
+    comfy.ensure_started.assert_not_called()
+    storage.upload_file.assert_called_once()
+
+
 def test_dispatch_job_routes_generate_image_and_video(tmp_path: Path) -> None:
     fake_img = tmp_path / "out.png"
     fake_img.write_bytes(b"png")

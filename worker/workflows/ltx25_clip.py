@@ -32,6 +32,7 @@ def build_ltx25_clip_workflow(
     reference_image_name: str | None = None,
     reference_image_names: list[str] | None = None,
     previous_frame_name: str | None = None,
+    input_audio_name: str | None = None,
     enable_upscale: bool = True,
     negative_prompt: str = DEFAULT_NEGATIVE_PROMPT,
     filename_prefix: str = "unreel_clip",
@@ -134,23 +135,59 @@ def build_ltx25_clip_workflow(
         neg_ref = ["9", 1]
         latent_source = ["9", 2]
 
+    # Audio latent source:
+    # - When `input_audio_name` is supplied (Qwen3-TTS Audio-First mode): encode WAV with
+    #   LTXVAudioVAEEncode and freeze it with SetLatentNoiseMask(SolidMask=0.0) so LTX-2.5
+    #   lip-syncs the video directly to the pre-generated voice without rewriting the audio.
+    # - Otherwise: generate native audio via LTXVEmptyLatentAudio.
+    if input_audio_name:
+        workflow.update(
+            {
+                "31": {
+                    "class_type": "LoadAudio",
+                    "inputs": {"audio": input_audio_name},
+                },
+                "32": {
+                    "class_type": "LTXVAudioVAEEncode",
+                    "inputs": {
+                        "audio": ["31", 0],
+                        "audio_vae": ["4", 0],
+                    },
+                },
+                "33": {
+                    "class_type": "SolidMask",
+                    "inputs": {"value": 0.0, "width": 64, "height": 64},
+                },
+                "34": {
+                    "class_type": "SetLatentNoiseMask",
+                    "inputs": {
+                        "samples": ["32", 0],
+                        "mask": ["33", 0],
+                    },
+                },
+            }
+        )
+        initial_audio_latent_ref: list[Any] = ["34", 0]
+    else:
+        workflow["10"] = {
+            "class_type": "LTXVEmptyLatentAudio",
+            "inputs": {
+                "frames_number": num_frames,
+                "frame_rate": fps,
+                "batch_size": 1,
+                "audio_vae": ["4", 0],
+            },
+        }
+        initial_audio_latent_ref = ["10", 0]
+
     # Stage 1: Base resolution joint video + audio sampling with official distilled sigmas
     workflow.update(
         {
-            "10": {
-                "class_type": "LTXVEmptyLatentAudio",
-                "inputs": {
-                    "frames_number": num_frames,
-                    "frame_rate": fps,
-                    "batch_size": 1,
-                    "audio_vae": ["4", 0],
-                },
-            },
             "11": {
                 "class_type": "LTXVConcatAVLatent",
                 "inputs": {
                     "video_latent": latent_source,
-                    "audio_latent": ["10", 0],
+                    "audio_latent": initial_audio_latent_ref,
                 },
             },
             "25": {
@@ -192,8 +229,8 @@ def build_ltx25_clip_workflow(
     )
 
     video_latent_ref: list[Any] = ["13", 0]
-    # Always preserve Stage 1's clean audio_latent directly without re-noising
-    audio_latent_ref: list[Any] = ["13", 1]
+    # Keep frozen input audio latent (or Stage 1's clean generated audio latent) untouched across Stage 2
+    audio_latent_ref: list[Any] = initial_audio_latent_ref if input_audio_name else ["13", 1]
 
     # Stage 2: 2x Learned Latent Spatial Upscaler (544x960 -> 1088x1920) + 3-step official distilled refinement
     # Audio decode STILL uses Stage 1's untouched `audio_latent_ref` (["13", 1]) so lip-sync stays crystal clear.
@@ -245,29 +282,35 @@ def build_ltx25_clip_workflow(
         )
         video_latent_ref = ["23", 0]
 
-    # Decode video (tiled for VRAM safety at Full HD) + untouched Stage 1 audio, mux & save
+    # Decode video (tiled for VRAM safety at Full HD); mux raw uncompressed input WAV when
+    # Audio-First mode is active (avoiding lossy AudioVAE round-trip), else decode Stage 1 audio.
+    workflow["14"] = {
+        "class_type": "VAEDecodeTiled",
+        "inputs": {
+            "samples": video_latent_ref,
+            "vae": ["3", 0],
+            "tile_size": 512,
+            "overlap": 64,
+            "temporal_size": 64,
+            "temporal_overlap": 8,
+        },
+    }
+    if input_audio_name:
+        final_audio_ref: list[Any] = ["31", 0]
+    else:
+        workflow["15"] = {
+            "class_type": "LTXVAudioVAEDecode",
+            "inputs": {"samples": audio_latent_ref, "audio_vae": ["4", 0]},
+        }
+        final_audio_ref = ["15", 0]
+
     workflow.update(
         {
-            "14": {
-                "class_type": "VAEDecodeTiled",
-                "inputs": {
-                    "samples": video_latent_ref,
-                    "vae": ["3", 0],
-                    "tile_size": 512,
-                    "overlap": 64,
-                    "temporal_size": 64,
-                    "temporal_overlap": 8,
-                },
-            },
-            "15": {
-                "class_type": "LTXVAudioVAEDecode",
-                "inputs": {"samples": audio_latent_ref, "audio_vae": ["4", 0]},
-            },
             "16": {
                 "class_type": "CreateVideo",
                 "inputs": {
                     "images": ["14", 0],
-                    "audio": ["15", 0],
+                    "audio": final_audio_ref,
                     "fps": fps,
                 },
             },

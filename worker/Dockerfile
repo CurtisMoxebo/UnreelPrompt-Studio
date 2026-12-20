@@ -8,7 +8,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     COMFYUI_PORT=8188
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ffmpeg libgl1 libglib2.0-0 \
+    ffmpeg libgl1 libglib2.0-0 sox libsndfile1 \
     && rm -rf /var/lib/apt/lists/*
 
 # Install ComfyUI + LTXVideo custom nodes (PyTorch 2.8 + CUDA 12.9 are already in base image)
@@ -21,7 +21,8 @@ RUN git clone --depth 1 https://github.com/comfyanonymous/ComfyUI.git ${COMFYUI_
 
 WORKDIR /app
 COPY requirements.txt /app/requirements.txt
-RUN python3 -m pip install --no-cache-dir --ignore-installed -r /app/requirements.txt
+RUN python3 -m pip install --no-cache-dir --ignore-installed -r /app/requirements.txt \
+    && python3 -m pip install --no-cache-dir qwen-tts soundfile
 
 COPY extra_model_paths.yaml ${COMFYUI_DIR}/extra_model_paths.yaml
 COPY . /app

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -80,6 +81,15 @@ class ComfyClient:
             )
         resp.raise_for_status()
         return resp.json()["name"]
+
+    def upload_input_audio(self, local_path: Path) -> str:
+        """Stage an audio WAV directly into ComfyUI's input directory for LoadAudio."""
+        input_dir = self.comfy_dir / "input"
+        if input_dir.exists():
+            dest = input_dir / local_path.name
+            shutil.copyfile(local_path, dest)
+            return dest.name
+        return self.upload_input_file(local_path)
 
     def execute_workflow(self, workflow: dict[str, Any], timeout_seconds: int = 540) -> list[Path]:
         client_id = str(uuid.uuid4())

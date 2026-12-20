@@ -1,4 +1,4 @@
-"""RunPod Serverless handler with pluggable task dispatch."""
+"""RunPod Serverless handler with pluggable task dispatch (ComfyUI + Qwen3-TTS)."""
 
 from __future__ import annotations
 
@@ -8,12 +8,22 @@ from typing import Any, Callable
 
 from comfy_client import ComfyClient
 from storage import WorkerStorage
+from tts_engine import QwenTTSEngine
 from workflows.flux_image import build_flux_image_workflow
 from workflows.flux_kontext import build_flux_kontext_workflow
 from workflows.ltx25_clip import build_ltx25_clip_workflow
 
 TaskHandler = Callable[[dict[str, Any], ComfyClient, WorkerStorage], dict[str, Any]]
 TASK_REGISTRY: dict[str, TaskHandler] = {}
+
+_TTS_ENGINE: QwenTTSEngine | None = None
+
+
+def get_tts_engine() -> QwenTTSEngine:
+    global _TTS_ENGINE
+    if _TTS_ENGINE is None:
+        _TTS_ENGINE = QwenTTSEngine()
+    return _TTS_ENGINE
 
 
 def register_task(name: str) -> Callable[[TaskHandler], TaskHandler]:
@@ -22,6 +32,36 @@ def register_task(name: str) -> Callable[[TaskHandler], TaskHandler]:
         return fn
 
     return decorator
+
+
+@register_task("generate_audio")
+def handle_generate_audio(
+    payload: dict[str, Any], comfy: ComfyClient, storage: WorkerStorage
+) -> dict[str, Any]:
+    tts = get_tts_engine()
+    ref_audio_key = payload.get("ref_audio_key")
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_root = Path(tmpdir)
+        local_ref: Path | None = None
+        if ref_audio_key:
+            local_ref = storage.download_file(ref_audio_key, tmp_root / f"ref_{Path(ref_audio_key).name}")
+
+        out_wav = tmp_root / "speech.wav"
+        duration = tts.synthesize(
+            text=payload["text"],
+            output_path=out_wav,
+            language=payload.get("language", "English"),
+            instruct=payload.get("instruct", ""),
+            ref_audio_path=local_ref,
+            ref_text=payload.get("ref_text"),
+        )
+        output_key = payload["output_key"]
+        storage.upload_file(out_wav, output_key, content_type="audio/wav")
+        return {
+            "output_key": output_key,
+            "duration_seconds": round(duration, 3),
+            "task": "generate_audio",
+        }
 
 
 @register_task("generate_image")
@@ -78,8 +118,10 @@ def handle_generate_video(
 ) -> dict[str, Any]:
     prev_frame_name: str | None = None
     ref_image_names: list[str] = []
+    input_audio_name: str | None = None
 
     prev_frame_key = payload.get("previous_frame_key")
+    audio_key = payload.get("audio_key")
     raw_ref_keys: list[str] = list(payload.get("reference_image_keys") or [])
     legacy_ref_key = payload.get("reference_image_key")
     if legacy_ref_key and legacy_ref_key not in raw_ref_keys:
@@ -95,6 +137,10 @@ def handle_generate_video(
             local_ref = storage.download_file(first_ref_key, tmp_root / f"ref_0_{Path(first_ref_key).name}")
             ref_image_names.append(comfy.upload_input_file(local_ref))
 
+        if audio_key:
+            local_audio = storage.download_file(audio_key, tmp_root / f"aud_{Path(audio_key).name}")
+            input_audio_name = comfy.upload_input_audio(local_audio)
+
         workflow = build_ltx25_clip_workflow(
             prompt=payload["prompt"],
             duration_seconds=float(payload.get("duration_seconds", 5.0)),
@@ -104,6 +150,7 @@ def handle_generate_video(
             steps=int(payload.get("steps", 8)),
             reference_image_names=ref_image_names,
             previous_frame_name=prev_frame_name,
+            input_audio_name=input_audio_name,
             enable_upscale=bool(payload.get("enable_upscale", True)),
         )
         outputs = comfy.execute_workflow(workflow, timeout_seconds=1150)
@@ -123,7 +170,11 @@ def dispatch_job(
     if task not in TASK_REGISTRY:
         raise ValueError(f"Unknown task {task!r}. Registered tasks: {sorted(TASK_REGISTRY)}")
     comfy_client = comfy or ComfyClient()
-    comfy_client.ensure_started()
+    if task != "generate_audio":
+        # Free Qwen3-TTS GPU VRAM before ComfyUI loads Flux or LTX-2.5
+        if _TTS_ENGINE is not None:
+            _TTS_ENGINE.unload()
+        comfy_client.ensure_started()
     worker_storage = storage or WorkerStorage()
     return TASK_REGISTRY[task](job_input, comfy_client, worker_storage)
 
