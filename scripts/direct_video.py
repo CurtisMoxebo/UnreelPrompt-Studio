@@ -122,11 +122,33 @@ def _prepare_payload(
                 item["object_key"] = resp.json()["object_key"]
             prepared_resources.append(item)
 
+        prepared_voice_cast: dict[str, dict[str, Any]] = {}
+        for vid, vspec in (spec.get("voice_cast") or {}).items():
+            v_item = dict(vspec)
+            local_voice_raw = v_item.pop("local_path", None)
+            if local_voice_raw and not v_item.get("ref_audio_key"):
+                v_path = Path(local_voice_raw)
+                if not v_path.is_absolute():
+                    v_path = (spec_dir / v_path).resolve()
+                if not v_path.exists():
+                    raise FileNotFoundError(f"Local voice reference file not found: {v_path}")
+                mime = mimetypes.guess_type(v_path.name)[0] or "audio/wav"
+                print(f"[upload] Uploading voice sample {v_path.name} ({mime})...")
+                with v_path.open("rb") as fh:
+                    resp = client.post(
+                        f"{api_url}/generate/uploads",
+                        files={"file": (v_path.name, fh, mime)},
+                    )
+                resp.raise_for_status()
+                v_item["ref_audio_key"] = resp.json()["object_key"]
+            prepared_voice_cast[vid] = v_item
+
     payload: dict[str, Any] = {
         "title": spec["title"],
         "aspect_ratio": spec.get("aspect_ratio", "9:16"),
         "style_guide": spec.get("style_guide", ""),
         "audio_guide": spec.get("audio_guide", ""),
+        "voice_cast": prepared_voice_cast,
         "resources": prepared_resources,
         "clips": spec["clips"],
         "phone_model": spec.get("phone_model", "Director Studio CLI"),
