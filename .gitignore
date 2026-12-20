@@ -18,13 +18,8 @@ venv/
 dist/
 build/
 
-# Node / Expo / React Native
-node_modules/
-mobile/.expo/
-mobile/dist/
-mobile/web-build/
+# Logs
 *.log
-npm-debug.log*
 
 # Media & temporary files
 *.mp4
@@ -32,7 +27,6 @@ npm-debug.log*
 *.mkv
 *.wav
 *.png
-!mobile/assets/*.png
 *.jpg
 *.jpeg
 *.webp

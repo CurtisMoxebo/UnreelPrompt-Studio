@@ -1,22 +1,24 @@
 # UnreelPrompt Studio
 
-Mobile app + Python FastAPI backend + RunPod Serverless GPU worker (LTX-2.5 + Flux.1-schnell) for generating multi-scene AI videos with native synchronized audio.
+Python FastAPI backend + RunPod Serverless GPU worker + Director CLI for generating multi-clip Full HD AI videos with native synchronized audio.
 
 ## Architecture
 
 - **`worker/`** — RunPod Serverless Docker worker running headless ComfyUI with:
-  - **LTX-2.5 (distilled int8)** for synchronized video + audio generation (≤ 10s per scene)
-  - **Flux.1-schnell (fp8)** for generating character & location reference images
-- **`scripts/download_models.sh`** — One-time downloader for the RunPod Global Volume (`ltx-models`)
+  - **LTX-2.5 (distilled int8)** + **2x Latent Spatial Upscaler** for Full HD (`1088×1920` / `1920×1088`) synchronized video + audio generation (≤ 10s per clip)
+  - **FLUX.1-Krea-dev (fp8 scaled)** for photorealistic reference image generation
+  - **FLUX.1-Kontext-dev (fp8 scaled)** for multi-reference clip opening keyframe composition
+- **`scripts/`**
+  - `direct_video.py` — End-to-end Director CLI to submit a production JSON spec, stream live pipeline progress, download the stitched `.mp4` to `outputs/`, and clean up R2 storage
+  - `download_models.sh` / `switch_to_flux_krea.sh` / `download_flux_kontext.sh` — Model download helpers for the RunPod NVMe Network Volume (`ltx-models-nvme`)
 - **`backend/`** — Python FastAPI API with:
-  - MariaDB (via `docker-compose.yml`) for user accounts and generated video metadata
+  - MariaDB 11.4 (via `docker-compose.yml`, host port `3307`) for accounts and video metadata
   - JWT Authentication (`/auth/register`, `/auth/login`, `/auth/me`)
-  - Pluggable AI providers (`SCRIPT_PROVIDER=gemini`, `IMAGE_PROVIDER=runpod`, `VIDEO_PROVIDER=runpod`)
-  - Pluggable video generation strategies (`custom_video`, `personalized_video`, easily extensible)
-  - Single-active-user FIFO queue with live queue position & percentage pipeline progress
-  - FFmpeg last-frame extraction & multi-scene stitching
-  - Cloudflare R2 temporary storage with immediate deletion once saved on the user's phone
-- **`mobile/`** — Expo React Native (TypeScript) app with 3 tabs (`Home`, `History`, `Settings`), Auth flow, Custom Video, Personalized Video, Live Pipeline Progress, and Video Preview Modal.
+  - Pluggable AI providers (`SCRIPT_PROVIDER=gemini`, `IMAGE_PROVIDER=runpod`, `VIDEO_PROVIDER=runpod`, `STORAGE_PROVIDER=r2`)
+  - Pluggable video generation strategies (`custom_video`, `personalized_video`) with `style_guide`, `audio_guide`, `keyframe_prompt`, and `seed`
+  - Single-active-user FIFO queue with live pipeline tracking and clean content-generation-only logging
+  - FFmpeg CRF 18 H.264 stitching with 30ms audio crossfades and loudness normalization (`loudnorm`)
+  - Cloudflare R2 temporary storage with automatic immediate deletion once saved locally
 
 ## Quick Start
 
@@ -30,35 +32,13 @@ Copy-Item backend\.env.example backend\.env
 ```powershell
 docker compose up --build -d
 ```
-Verify it is healthy at `http://127.0.0.1:8000/health`.
 
-### 3. Run Mobile App (Expo Go)
+### 3. Generate a Video via Director CLI
 ```powershell
-cd mobile
-npm install
-npx expo start
+.\.venv\Scripts\python.exe -u scripts/direct_video.py outputs/my_video/spec.json
 ```
-Open **Settings** in the app and set the Backend Server URL to your PC's LAN IP (e.g., `http://192.168.1.50:8000`).
 
 ## Running All Regression Tests
 ```powershell
-# Worker + Backend tests
 .\.venv\Scripts\python.exe -m pytest worker/tests backend/tests -v
-
-# Mobile TypeScript check + unit tests
-cd mobile
-npm run typecheck
-npm test
 ```
-
-## Deploying the RunPod Worker
-1. Push this repo to GitHub.
-2. Start a temporary RunPod Pod with your `ltx-models` Global Volume mounted at `/workspace`, then run:
-   ```bash
-   export HF_TOKEN="hf_your_token"
-   bash scripts/download_models.sh
-   ```
-   Terminate the temporary pod when done.
-3. In RunPod → **Secrets**, add `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`.
-4. In RunPod → **Serverless → New Endpoint**, deploy from your GitHub repo (`Dockerfile path: worker/Dockerfile`), attach `ltx-models`, select **L40S / 48GB** (H100 fallback), Active Workers `0`, Idle Timeout `5s`, FlashBoot `On`.
-5. Put the new Endpoint ID into `backend/.env` as `RUNPOD_ENDPOINT_ID` and switch `IMAGE_PROVIDER=runpod`, `VIDEO_PROVIDER=runpod`, `STORAGE_PROVIDER=r2`, `SCRIPT_PROVIDER=gemini` (or `groq`).

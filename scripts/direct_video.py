@@ -142,7 +142,7 @@ def run_director(
     api_url: str,
     email: str | None,
     output_dir: Path | None,
-    confirm_saved: bool,
+    keep_r2: bool,
     poll_interval: float,
 ) -> int:
     api_url = api_url.rstrip("/")
@@ -220,12 +220,12 @@ def run_director(
                 for chunk in dl.iter_bytes(chunk_size=1024 * 256):
                     fh.write(chunk)
 
-    if confirm_saved and snap.get("video_id"):
+    if not keep_r2 and snap.get("video_id"):
         with httpx.Client(timeout=15.0, headers=headers) as client:
             client.post(f"{api_url}/videos/{snap['video_id']}/confirm-saved").raise_for_status()
-        print("[cleanup] Confirmed saved — temporary R2 copy deleted.")
+        print("[cleanup] Confirmed saved locally — temporary R2 copy deleted.")
     else:
-        print("[history] Kept temporary R2 copy so you can also play/save it in the mobile app History tab.")
+        print("[storage] Kept temporary R2 copy (--keep-r2).")
 
     report = {
         "job_id": job_id,
@@ -260,9 +260,9 @@ def main() -> int:
     parser.add_argument("--email", default=None, help="Account email to own the video (defaults to first user)")
     parser.add_argument("--output-dir", type=Path, default=None, help="Directory to save final MP4 & report")
     parser.add_argument(
-        "--confirm-saved",
+        "--keep-r2",
         action="store_true",
-        help="Immediately delete temporary R2 copy after local download (otherwise kept for mobile History)",
+        help="Keep the temporary R2 object after local download instead of deleting it immediately",
     )
     parser.add_argument("--poll-interval", type=float, default=3.0, help="Status polling interval in seconds")
     args = parser.parse_args()
@@ -271,7 +271,7 @@ def main() -> int:
         api_url=args.api_url,
         email=args.email,
         output_dir=args.output_dir,
-        confirm_saved=args.confirm_saved,
+        keep_r2=args.keep_r2,
         poll_interval=args.poll_interval,
     )
 

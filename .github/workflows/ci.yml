@@ -38,30 +38,6 @@ jobs:
         working-directory: backend
         run: pytest tests -v
 
-  mobile-tests:
-    name: Mobile Typecheck, Tests & App Builds
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: mobile
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: mobile/package-lock.json
-      - name: Install mobile dependencies
-        run: npm ci --legacy-peer-deps
-      - name: TypeScript typecheck
-        run: npm run typecheck
-      - name: Run mobile unit tests
-        run: npm test
-      - name: Build Android app bundle
-        run: npx expo export --platform android --output-dir dist-android
-      - name: Build iOS app bundle
-        run: npx expo export --platform ios --output-dir dist-ios
-
   docker-validate:
     name: Docker Compose & Backend Image Build
     runs-on: ubuntu-latest
