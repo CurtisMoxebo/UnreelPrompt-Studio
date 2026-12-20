@@ -39,6 +39,7 @@ npm-debug.log*
 *.safetensors
 tmp/
 .tmp/
+outputs/
 *.db
 *.sqlite3
 

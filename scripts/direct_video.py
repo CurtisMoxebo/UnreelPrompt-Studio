@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""End-to-end Director CLI for submitting a full production spec to UnreelPrompt Studio.
+
+Usage:
+    .venv/Scripts/python.exe scripts/direct_video.py outputs/my_video/spec.json
+    .venv/Scripts/python.exe scripts/direct_video.py outputs/my_video/spec.json --confirm-saved
+
+The script:
+  1. Verifies the local backend (http://127.0.0.1:8000/health) is reachable.
+  2. Authenticates as your existing UnreelPrompt user so generated videos also appear in mobile History.
+  3. Uploads any local media resources (if `local_path` is provided on a resource).
+  4. Submits the production spec to POST /generate/personalized_video.
+  5. Streams live pipeline progress and logs until completed or failed.
+  6. Downloads the final stitched MP4 to outputs/<slug>/<slug>.mp4 and writes report.json.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+BACKEND_DIR = REPO_ROOT / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.auth.security import create_access_token  # noqa: E402
+from app.config import get_settings  # noqa: E402
+from app.db.models import User  # noqa: E402
+
+
+def _slugify(value: str) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9]+", "_", value.strip().lower()).strip("_")
+    return slug[:64] or f"video_{int(time.time())}"
+
+
+def _host_database_url(raw_url: str) -> str:
+    return raw_url.replace("@mariadb:", "@127.0.0.1:")
+
+
+def _resolve_user_token(api_url: str, email: str | None) -> tuple[str, str]:
+    """Resolve an existing user from MariaDB and mint a valid JWT (never prints secrets)."""
+    settings = get_settings()
+    engine = create_engine(_host_database_url(settings.database_url), pool_pre_ping=True)
+    with Session(engine) as db:
+        if email:
+            user = db.scalar(select(User).where(User.email == email.lower()))
+            if user is None:
+                raise RuntimeError(f"No user found with email {email!r}")
+        else:
+            user = db.scalar(select(User).order_by(User.created_at.asc()))
+            if user is None:
+                raise RuntimeError(
+                    "No registered user exists in MariaDB yet. Register once in the mobile app or pass --email."
+                )
+        token = create_access_token(user.id)
+        label = f"{user.username} ({user.email})"
+    engine.dispose()
+
+    # Verify token against live backend
+    with httpx.Client(timeout=15.0) as client:
+        me = client.get(f"{api_url}/auth/me", headers={"Authorization": f"Bearer {token}"})
+        if me.status_code != 200:
+            raise RuntimeError(f"Auth check failed against {api_url}/auth/me: {me.status_code} {me.text}")
+    return token, label
+
+
+def _prepare_payload(
+    spec: dict[str, Any],
+    *,
+    api_url: str,
+    headers: dict[str, str],
+    spec_dir: Path,
+) -> dict[str, Any]:
+    """Upload any local_path resources and return a clean PersonalizedVideoPayload dict."""
+    prepared_resources: list[dict[str, Any]] = []
+    with httpx.Client(timeout=120.0, headers=headers) as client:
+        for res in spec.get("resources", []):
+            item = dict(res)
+            local_path_raw = item.pop("local_path", None)
+            if local_path_raw and not item.get("object_key"):
+                file_path = Path(local_path_raw)
+                if not file_path.is_absolute():
+                    file_path = (spec_dir / file_path).resolve()
+                if not file_path.exists():
+                    raise FileNotFoundError(f"Local resource file not found: {file_path}")
+                mime = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+                print(f"[upload] Uploading {file_path.name} ({mime})...")
+                with file_path.open("rb") as fh:
+                    resp = client.post(
+                        f"{api_url}/generate/uploads",
+                        files={"file": (file_path.name, fh, mime)},
+                    )
+                resp.raise_for_status()
+                item["object_key"] = resp.json()["object_key"]
+            prepared_resources.append(item)
+
+    payload: dict[str, Any] = {
+        "title": spec["title"],
+        "aspect_ratio": spec.get("aspect_ratio", "9:16"),
+        "style_guide": spec.get("style_guide", ""),
+        "audio_guide": spec.get("audio_guide", ""),
+        "resources": prepared_resources,
+        "clips": spec["clips"],
+        "phone_model": spec.get("phone_model", "Director Studio CLI"),
+    }
+    if spec.get("seed") is not None:
+        payload["seed"] = int(spec["seed"])
+    return payload
+
+
+def run_director(
+    spec_path: Path,
+    *,
+    api_url: str,
+    email: str | None,
+    output_dir: Path | None,
+    confirm_saved: bool,
+    poll_interval: float,
+) -> int:
+    api_url = api_url.rstrip("/")
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+
+    # 1. Health check
+    with httpx.Client(timeout=10.0) as client:
+        health = client.get(f"{api_url}/health")
+        health.raise_for_status()
+
+    # 2. Authenticate under user's real account
+    token, user_label = _resolve_user_token(api_url, email)
+    headers = {"Authorization": f"Bearer {token}"}
+    print(f"[director] Connected to {api_url} as {user_label}")
+
+    # 3. Prepare payload & submit generation job
+    payload = _prepare_payload(spec, api_url=api_url, headers=headers, spec_dir=spec_path.parent)
+    total_target_sec = sum(float(c.get("duration_seconds", 5)) for c in payload["clips"])
+    print(
+        f"[director] Submitting {payload['title']!r} "
+        f"({payload['aspect_ratio']}, {len(payload['clips'])} clips, {total_target_sec:.0f}s total, "
+        f"{len(payload['resources'])} resources)"
+    )
+
+    with httpx.Client(timeout=30.0, headers=headers) as client:
+        start_resp = client.post(f"{api_url}/generate/personalized_video", json=payload)
+        if start_resp.status_code >= 400:
+            print(f"[error] Submission rejected ({start_resp.status_code}): {start_resp.text}", file=sys.stderr)
+            return 1
+        job = start_resp.json()
+
+    job_id = job["job_id"]
+    print(f"[director] Job queued: job_id={job_id}")
+
+    # 4. Poll until completed or failed, streaming new log lines live
+    printed_logs = 0
+    t0 = time.monotonic()
+    with httpx.Client(timeout=30.0, headers=headers) as client:
+        while True:
+            resp = client.get(f"{api_url}/generate/jobs/{job_id}")
+            resp.raise_for_status()
+            snap = resp.json()
+
+            logs: list[str] = snap.get("logs") or []
+            for line in logs[printed_logs:]:
+                print(f"  {line}", flush=True)
+            printed_logs = len(logs)
+
+            status = snap["status"]
+            if status in ("completed", "failed"):
+                break
+            time.sleep(poll_interval)
+
+    elapsed = time.monotonic() - t0
+    if snap["status"] != "completed":
+        print(f"\n[failed] Generation failed after {elapsed:.1f}s: {snap.get('error')}", file=sys.stderr)
+        return 1
+
+    # 5. Download final video locally
+    slug = _slugify(payload["title"])
+    out_folder = output_dir or (REPO_ROOT / "outputs" / slug)
+    out_folder.mkdir(parents=True, exist_ok=True)
+    mp4_path = out_folder / f"{slug}.mp4"
+
+    download_url = snap.get("download_url")
+    if not download_url:
+        print("[error] Job completed without a download_url", file=sys.stderr)
+        return 1
+
+    print(f"\n[download] Saving final video to {mp4_path} ...")
+    with httpx.Client(timeout=180.0, follow_redirects=True) as client:
+        with client.stream("GET", download_url) as dl:
+            dl.raise_for_status()
+            with mp4_path.open("wb") as fh:
+                for chunk in dl.iter_bytes(chunk_size=1024 * 256):
+                    fh.write(chunk)
+
+    if confirm_saved and snap.get("video_id"):
+        with httpx.Client(timeout=15.0, headers=headers) as client:
+            client.post(f"{api_url}/videos/{snap['video_id']}/confirm-saved").raise_for_status()
+        print("[cleanup] Confirmed saved — temporary R2 copy deleted.")
+    else:
+        print("[history] Kept temporary R2 copy so you can also play/save it in the mobile app History tab.")
+
+    report = {
+        "job_id": job_id,
+        "video_id": snap.get("video_id"),
+        "title": snap.get("title") or payload["title"],
+        "aspect_ratio": payload["aspect_ratio"],
+        "clips_count": len(payload["clips"]),
+        "target_length_seconds": total_target_sec,
+        "wall_seconds": round(elapsed, 2),
+        "gpu_execution_seconds": snap.get("gpu_execution_seconds", 0.0),
+        "estimated_cost_usd": snap.get("estimated_cost_usd", 0.0),
+        "output_mp4": str(mp4_path),
+        "logs": snap.get("logs", []),
+    }
+    report_path = out_folder / "report.json"
+    report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+    print("\n=== VIDEO COMPLETE ===")
+    print(f"File:          {mp4_path} ({mp4_path.stat().st_size / (1024 * 1024):.2f} MB)")
+    print(f"Video ID:      {report['video_id']}")
+    print(f"Wall time:     {report['wall_seconds']:.1f}s")
+    print(f"GPU time:      {report['gpu_execution_seconds']:.1f}s")
+    print(f"Est. GPU cost: ${report['estimated_cost_usd']:.4f} USD")
+    print(f"Report:        {report_path}")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Direct and render a full AI video end-to-end.")
+    parser.add_argument("spec", type=Path, help="Path to the production JSON spec file")
+    parser.add_argument("--api-url", default="http://127.0.0.1:8000", help="Backend API base URL")
+    parser.add_argument("--email", default=None, help="Account email to own the video (defaults to first user)")
+    parser.add_argument("--output-dir", type=Path, default=None, help="Directory to save final MP4 & report")
+    parser.add_argument(
+        "--confirm-saved",
+        action="store_true",
+        help="Immediately delete temporary R2 copy after local download (otherwise kept for mobile History)",
+    )
+    parser.add_argument("--poll-interval", type=float, default=3.0, help="Status polling interval in seconds")
+    args = parser.parse_args()
+    return run_director(
+        args.spec,
+        api_url=args.api_url,
+        email=args.email,
+        output_dir=args.output_dir,
+        confirm_saved=args.confirm_saved,
+        poll_interval=args.poll_interval,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
