@@ -83,6 +83,14 @@ def test_ltx25_workflow_text_and_image_modes() -> None:
     assert "8" not in t2v
     assert t2v["7"]["inputs"]["width"] == 544
     assert t2v["7"]["inputs"]["height"] == 960
+    # LTXVConditioning locks video RoPE frame_rate to match LTXVEmptyLatentAudio & CreateVideo
+    assert t2v["24"]["class_type"] == "LTXVConditioning"
+    assert t2v["24"]["inputs"]["frame_rate"] == 24.0
+    assert t2v["10"]["inputs"]["frame_rate"] == 24
+    assert t2v["16"]["inputs"]["fps"] == 24
+    # Official 8-step distilled ManualSigmas + SamplerCustomAdvanced
+    assert t2v["27"]["class_type"] == "ManualSigmas"
+    assert t2v["12"]["class_type"] == "SamplerCustomAdvanced"
     # 2x spatial upscaler feeds VAEDecodeTiled directly; Stage 1 audio_latent is preserved untouched
     assert t2v["19"]["class_type"] == "LatentUpscaleModelLoader"
     assert t2v["20"]["class_type"] == "LTXVLatentUpsampler"

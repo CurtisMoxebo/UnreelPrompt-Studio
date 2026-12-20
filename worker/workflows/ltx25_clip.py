@@ -12,6 +12,9 @@ LTX_VIDEO_VAE = "ltx-2.5-video-vae-bf16.safetensors"
 LTX_AUDIO_VAE = "ltx-2.5-audio-vae-bf16.safetensors"
 LTX_SPATIAL_UPSCALER = "ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors"
 
+# Official Lightricks 8-step distilled sigma schedule for LTX-2.5 Stage 1
+LTX_DISTILLED_SIGMAS_STAGE1 = "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0"
+
 DEFAULT_NEGATIVE_PROMPT = (
     "blurry, out of focus, distorted face, deformed hands, extra fingers, morphing identity, "
     "flickering, jittery motion, low quality, watermark, text overlay, muffled distorted audio"
@@ -32,11 +35,14 @@ def build_ltx25_clip_workflow(
     negative_prompt: str = DEFAULT_NEGATIVE_PROMPT,
     filename_prefix: str = "unreel_clip",
 ) -> dict[str, Any]:
-    """Build an LTX-2.5 ComfyUI workflow with a single clean frame-0 anchor and 2x spatial upscaling.
+    """Build an LTX-2.5 ComfyUI workflow with locked A/V frame-rate sync and 2x spatial upscaling.
 
-    Important design invariants:
-    - Never stack multiple images on frame_idx=0 (causes identity morphing and fights previous_frame).
-    - Never re-noise Stage 1's audio_latent during spatial upscaling (preserves crisp synced audio).
+    Key sync & quality invariants:
+    - LTXVConditioning stamps the exact same `fps` onto positive/negative conditioning as
+      LTXVEmptyLatentAudio and CreateVideo so video RoPE and audio latents never drift apart.
+    - Uses LTX-2.5's official 8-step distilled ManualSigmas schedule with SamplerCustomAdvanced.
+    - Never stacks multiple images on frame_idx=0 (uses ONE clean anchor: previous_frame > first ref).
+    - Preserves Stage 1's clean audio_latent directly during 2x video latent spatial upscaling.
     """
     width, height = resolve_video_dimensions(aspect_ratio)
     num_frames = seconds_to_ltx_frames(duration_seconds, fps=fps)
@@ -81,6 +87,14 @@ def build_ltx25_clip_workflow(
             "class_type": "CLIPTextEncode",
             "inputs": {"text": negative_prompt, "clip": ["2", 0]},
         },
+        "24": {
+            "class_type": "LTXVConditioning",
+            "inputs": {
+                "positive": ["5", 0],
+                "negative": ["6", 0],
+                "frame_rate": float(fps),
+            },
+        },
         "7": {
             "class_type": "EmptyLTXVLatentVideo",
             "inputs": {
@@ -92,8 +106,8 @@ def build_ltx25_clip_workflow(
         },
     }
 
-    pos_ref: list[Any] = ["5", 0]
-    neg_ref: list[Any] = ["6", 0]
+    pos_ref: list[Any] = ["24", 0]
+    neg_ref: list[Any] = ["24", 1]
     latent_source: list[Any] = ["7", 0]
 
     if primary_image:
@@ -119,7 +133,7 @@ def build_ltx25_clip_workflow(
         neg_ref = ["9", 1]
         latent_source = ["9", 2]
 
-    # Stage 1: Base resolution joint video + audio sampling
+    # Stage 1: Base resolution joint video + audio sampling with official distilled sigmas
     workflow.update(
         {
             "10": {
@@ -138,18 +152,34 @@ def build_ltx25_clip_workflow(
                     "audio_latent": ["10", 0],
                 },
             },
-            "12": {
-                "class_type": "KSampler",
+            "25": {
+                "class_type": "RandomNoise",
+                "inputs": {"noise_seed": seed},
+            },
+            "26": {
+                "class_type": "KSamplerSelect",
+                "inputs": {"sampler_name": "euler"},
+            },
+            "27": {
+                "class_type": "ManualSigmas",
+                "inputs": {"sigmas": LTX_DISTILLED_SIGMAS_STAGE1},
+            },
+            "28": {
+                "class_type": "CFGGuider",
                 "inputs": {
-                    "seed": seed,
-                    "steps": steps,
-                    "cfg": 1.0,
-                    "sampler_name": "euler",
-                    "scheduler": "simple",
-                    "denoise": 1.0,
                     "model": ["1", 0],
                     "positive": pos_ref,
                     "negative": neg_ref,
+                    "cfg": 1.0,
+                },
+            },
+            "12": {
+                "class_type": "SamplerCustomAdvanced",
+                "inputs": {
+                    "noise": ["25", 0],
+                    "guider": ["28", 0],
+                    "sampler": ["26", 0],
+                    "sigmas": ["27", 0],
                     "latent_image": ["11", 0],
                 },
             },
