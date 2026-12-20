@@ -20,6 +20,7 @@ class ClipSpec:
     duration_seconds: float
     asset_ids: list[str] = field(default_factory=list)
     use_previous_frame: bool = False
+    keyframe_prompt: str | None = None
 
 
 @dataclass
@@ -28,6 +29,7 @@ class ScriptPlan:
     assets: list[AssetSpec]
     clips: list[ClipSpec]
     style_guide: str = ""
+    audio_guide: str = ""
 
 
 class ScriptProvider(ABC):

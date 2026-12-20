@@ -74,12 +74,15 @@ class PersonalizedClipInput(BaseModel):
     duration_seconds: float = Field(default=5.0, gt=0, le=10.0)
     resource_ids: list[str] = Field(default_factory=list)
     use_previous_frame: bool = False
+    keyframe_prompt: str | None = Field(default=None, max_length=3000)
 
 
 class PersonalizedVideoPayload(BaseModel):
     title: str = Field(default="My Personalized Video", min_length=1, max_length=255)
     aspect_ratio: AspectRatio = "9:16"
     style_guide: str = Field(default="", max_length=3000)
+    audio_guide: str = Field(default="", max_length=3000)
+    seed: int | None = Field(default=None, ge=0, le=2147483647)
     resources: list[PersonalizedResource] = Field(default_factory=list)
     clips: list[PersonalizedClipInput] = Field(min_length=1, max_length=60)
     phone_model: str = Field(default="Unknown Device", max_length=128)

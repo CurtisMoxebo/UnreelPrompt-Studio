@@ -91,4 +91,5 @@ def parse_script_plan(raw_text: str, min_length: int, max_length: int) -> Script
         assets=assets,
         clips=clips,
         style_guide=str(data.get("style_guide") or "").strip()[:3000],
+        audio_guide=str(data.get("audio_guide") or "").strip()[:3000],
     )

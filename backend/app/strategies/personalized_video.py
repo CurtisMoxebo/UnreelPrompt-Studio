@@ -50,6 +50,7 @@ class PersonalizedVideoStrategy(VideoGenerationStrategy):
                 duration_seconds=clip.duration_seconds,
                 asset_ids=list(clip.resource_ids),
                 use_previous_frame=clip.use_previous_frame,
+                keyframe_prompt=clip.keyframe_prompt.strip() if clip.keyframe_prompt else None,
             )
             for idx, clip in enumerate(payload.clips)
         ]
@@ -59,6 +60,8 @@ class PersonalizedVideoStrategy(VideoGenerationStrategy):
             video_type=self.name,
             aspect_ratio=payload.aspect_ratio,
             style_guide=payload.style_guide.strip(),
+            audio_guide=payload.audio_guide.strip(),
+            seed=payload.seed,
             assets_to_generate=assets_to_generate,
             preexisting_assets=preexisting_assets,
             preexisting_asset_kinds=preexisting_asset_kinds,

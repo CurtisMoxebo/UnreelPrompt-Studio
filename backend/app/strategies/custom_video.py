@@ -36,6 +36,7 @@ class CustomVideoStrategy(VideoGenerationStrategy):
             video_type=self.name,
             aspect_ratio=payload.aspect_ratio,
             style_guide=script_plan.style_guide,
+            audio_guide=script_plan.audio_guide,
             assets_to_generate=script_plan.assets,
             preexisting_assets={},
             clips=script_plan.clips,

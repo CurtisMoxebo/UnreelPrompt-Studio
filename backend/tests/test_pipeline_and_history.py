@@ -112,15 +112,35 @@ def test_personalized_video_with_uploaded_image_and_prompt_resource(client: Test
         json={
             "title": "City Chase",
             "aspect_ratio": "16:9",
-            "style_guide": "Neo-noir rain lighting; hero speaks in a calm baritone voice.",
+            "style_guide": "Neo-noir 35mm rain lighting, high-contrast wet asphalt reflections.",
+            "audio_guide": "Hero speaks in a calm baritone voice; steady rain ambience.",
+            "seed": 4242,
             "phone_model": "Pixel 9",
             "resources": [
                 {"resource_id": "img_1", "kind": "image", "label": "Hero", "object_key": uploaded_key},
                 {"resource_id": "bg_1", "kind": "prompt", "label": "City", "prompt": "Neon rainy street at night"},
             ],
             "clips": [
-                {"script": "Hero sprints down neon alley.", "duration_seconds": 6, "resource_ids": ["img_1", "bg_1"], "use_previous_frame": False},
-                {"script": "Hero leaps over a puddle.", "duration_seconds": 8, "resource_ids": ["img_1", "bg_1"], "use_previous_frame": True},
+                {
+                    "script": "Hero sprints down neon alley.",
+                    "keyframe_prompt": "Wide low-angle still frame of the hero poised to sprint down the neon alley.",
+                    "duration_seconds": 6,
+                    "resource_ids": ["img_1", "bg_1"],
+                    "use_previous_frame": False,
+                },
+                {
+                    "script": "Hero leaps over a puddle.",
+                    "duration_seconds": 8,
+                    "resource_ids": ["img_1", "bg_1"],
+                    "use_previous_frame": True,
+                },
+                {
+                    "script": "Wide aerial pull-back over the glowing rain-slick skyline.",
+                    "keyframe_prompt": "Aerial drone still frame of a neon-lit cyberpunk city skyline in rain.",
+                    "duration_seconds": 5,
+                    "resource_ids": [],
+                    "use_previous_frame": False,
+                },
             ],
         },
     )
@@ -128,13 +148,14 @@ def test_personalized_video_with_uploaded_image_and_prompt_resource(client: Test
     final = _wait_for_job(client, headers, start.json()["job_id"])
     assert final["status"] == "completed", final
     assert any("Composed keyframe for clip 1 from 2 refs" in line for line in final["logs"])
+    assert any("Generated opening still for clip 3" in line for line in final["logs"])
     assert any("prev_frame=True, keyframe=False, refs=2" in line for line in final["logs"])
 
     videos = client.get("/videos", headers=headers).json()
     assert len(videos) == 1
     assert videos[0]["title"] == "City Chase"
     assert videos[0]["video_type"] == "personalized_video"
-    assert videos[0]["length_seconds"] == 14.0
+    assert videos[0]["length_seconds"] == 19.0
     assert videos[0]["aspect_ratio"] == "16:9"
 
 

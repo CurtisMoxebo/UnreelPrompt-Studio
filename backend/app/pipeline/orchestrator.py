@@ -68,7 +68,11 @@ class VideoPipelineOrchestrator:
         asset_keys: dict[str, str] = dict(plan.preexisting_assets)
         asset_kinds: dict[str, str] = dict(plan.preexisting_asset_kinds)
         total_gpu_seconds = 0.0
-        base_seed = (zlib.crc32(job.job_id.encode("utf-8")) % 100000) + 1000
+        base_seed = (
+            plan.seed
+            if plan.seed is not None
+            else (zlib.crc32(job.job_id.encode("utf-8")) % 100000) + 1000
+        )
 
         # 2. Generate reference images (characters, locations, prompt resources)
         job.set_step("assets", "in_progress")
@@ -120,8 +124,9 @@ class VideoPipelineOrchestrator:
                     temp_keys_to_cleanup.append(ref_png_key)
                     job.add_log(f"Extracted reference frame from video resource '{aid}' -> {ref_png_key}")
 
-            # 2b. Compose dedicated opening keyframes with FLUX.1-Kontext while Flux stays warm in VRAM
-            #     (for clips that start a new camera angle and reference 2+ images)
+            # 2b. Compose dedicated opening keyframes while Flux stays warm in VRAM:
+            #     - FLUX.1-Kontext when referencing 2+ images, OR 1 image + explicit keyframe_prompt
+            #     - FLUX.1-Krea when 0 images + explicit keyframe_prompt (photorealistic Frame 0)
             composed_keyframes: dict[int, str] = {}
             for idx, clip in enumerate(plan.clips):
                 uses_prev = idx > 0 and clip.use_previous_frame
@@ -132,18 +137,31 @@ class VideoPipelineOrchestrator:
                     for aid in clip.asset_ids
                     if aid in asset_keys and asset_kinds.get(aid, "image") == "image"
                 ]
-                # Deduplicate preserving order
                 clip_refs = list(dict.fromkeys(clip_refs))
-                if len(clip_refs) >= 2:
-                    await report(f"Composing opening keyframe for clip {idx + 1}/{total_clips}", 33)
-                    kf_prompt = (
-                        f"Photorealistic opening movie still frame combining the exact subjects, clothing, "
-                        f"and setting from the reference images. "
-                        f"{(plan.style_guide + ' ') if plan.style_guide else ''}"
-                        f"Match this exact shot framing and opening moment: {clip.script[:900]}"
-                    )
-                    kf_key = f"tmp/{job.job_id}/keyframes/clip_{idx:02d}.png"
-                    t_kf = time.monotonic()
+
+                wants_kontext = len(clip_refs) >= 2 or (len(clip_refs) == 1 and bool(clip.keyframe_prompt))
+                wants_krea_still = len(clip_refs) == 0 and bool(clip.keyframe_prompt)
+                if not (wants_kontext or wants_krea_still):
+                    continue
+
+                await report(f"Composing opening keyframe for clip {idx + 1}/{total_clips}", 33)
+                kf_key = f"tmp/{job.job_id}/keyframes/clip_{idx:02d}.png"
+                t_kf = time.monotonic()
+
+                if wants_kontext:
+                    if clip.keyframe_prompt:
+                        kf_prompt = (
+                            f"{plan.style_guide}\n\n{clip.keyframe_prompt}"
+                            if plan.style_guide
+                            else clip.keyframe_prompt
+                        )
+                    else:
+                        kf_prompt = (
+                            f"Photorealistic opening movie still frame combining the exact subjects, clothing, "
+                            f"and setting from the reference images. "
+                            f"{(plan.style_guide + ' ') if plan.style_guide else ''}"
+                            f"Match this exact shot framing and opening moment: {clip.script[:900]}"
+                        )
                     try:
                         out_kf = await self.providers.image.compose_keyframe(
                             prompt=kf_prompt,
@@ -164,6 +182,31 @@ class VideoPipelineOrchestrator:
                         job.add_log(
                             f"Keyframe composition skipped for clip {idx + 1} (falling back to primary ref): {kf_exc}"
                         )
+                elif wants_krea_still and clip.keyframe_prompt:
+                    still_prompt = (
+                        f"{plan.style_guide}\n\n{clip.keyframe_prompt}"
+                        if plan.style_guide
+                        else clip.keyframe_prompt
+                    )
+                    try:
+                        out_kf = await self.providers.image.generate_image(
+                            prompt=still_prompt,
+                            aspect_ratio=plan.aspect_ratio,
+                            output_key=kf_key,
+                            seed=base_seed + 50 + idx,
+                        )
+                        kf_gpu = float(getattr(self.providers.image, "last_execution_seconds", 0.0))
+                        total_gpu_seconds += kf_gpu
+                        composed_keyframes[idx] = out_kf
+                        temp_keys_to_cleanup.append(out_kf)
+                        job.add_log(
+                            f"Generated opening still for clip {idx + 1} -> {out_kf} "
+                            f"in {time.monotonic() - t_kf:.2f}s (gpu={kf_gpu:.2f}s)"
+                        )
+                    except Exception as kf_exc:
+                        job.add_log(
+                            f"Opening still skipped for clip {idx + 1} (falling back to text-to-video): {kf_exc}"
+                        )
 
             for idx, clip in enumerate(plan.clips):
                 pct = 35 + int((idx / max(1, total_clips)) * 50)
@@ -172,7 +215,7 @@ class VideoPipelineOrchestrator:
                     pct,
                 )
 
-                # Pick ONE clean frame-0 anchor: composed Kontext keyframe > first image ref
+                # Pick ONE clean frame-0 anchor: composed keyframe > first image ref
                 ref_keys: list[str] = []
                 if idx in composed_keyframes:
                     ref_keys = [composed_keyframes[idx]]
@@ -187,10 +230,9 @@ class VideoPipelineOrchestrator:
                     last_frame_key if (clip.use_previous_frame and last_frame_key) else None
                 )
 
-                # Prepend Style & Voice Bible so visual style, characters, and voices stay consistent
-                clip_prompt = (
-                    f"{plan.style_guide}\n\n{clip.script}" if plan.style_guide else clip.script
-                )
+                # Combine Visual Style Guide + Audio/Voice Guide + Clip Script for LTX-2.5
+                prompt_parts = [p for p in (plan.style_guide, plan.audio_guide, clip.script) if p]
+                clip_prompt = "\n\n".join(prompt_parts)
 
                 clip_key = f"tmp/{job.job_id}/clips/clip_{idx:02d}.mp4"
                 job.add_log(
