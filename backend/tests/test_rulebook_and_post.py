@@ -384,4 +384,22 @@ def test_pure_python_trim_tts_silence_preserves_multi_sentence_speech(tmp_path: 
     res_path, trimmed_dur = stitcher.trim_tts_silence(raw_wav, out_wav)
     assert res_path == out_wav and out_wav.exists()
     assert trimmed_dur is not None
-    assert 3.45 <= trimmed_dur <= 3.95, f"Unexpected trimmed duration: {trimmed_dur:.2f}s"
+    assert 3.45 <= trimmed_dur <= 4.00, f"Unexpected trimmed duration: {trimmed_dur:.2f}s"
+
+    # Also test a very quiet (-42 dBFS peak) voice-clone WAV: relative thresholds must preserve ALL speech!
+    quiet_samples: list[int] = []
+    quiet_samples.extend([0] * int(0.30 * sr))
+    quiet_samples.extend(int(260 * math.sin(2 * math.pi * 220 * i / sr)) for i in range(int(1.20 * sr)))
+    quiet_samples.extend([0] * int(0.35 * sr))
+    quiet_samples.extend(int(180 * math.sin(2 * math.pi * 330 * i / sr)) for i in range(int(1.20 * sr)))
+    quiet_samples.extend([0] * int(0.30 * sr))
+    quiet_wav = tmp_path / "quiet_clone.wav"
+    quiet_out = tmp_path / "quiet_clone_trimmed.wav"
+    with wave.open(str(quiet_wav), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(struct.pack(f"<{len(quiet_samples)}h", *quiet_samples))
+    _, quiet_dur = stitcher.trim_tts_silence(quiet_wav, quiet_out)
+    assert quiet_dur is not None
+    assert 2.70 <= quiet_dur <= 3.00, f"Quiet voice-clone WAV lost speech: {quiet_dur:.2f}s"

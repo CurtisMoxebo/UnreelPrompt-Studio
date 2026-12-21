@@ -206,23 +206,34 @@ class FFmpegStitcher:
                 rms = math.sqrt((sq / float(win_frames)) + 1e-12)
                 db.append(20.0 * math.log10(rms))
 
-            # 1. Trim ONLY dead leading & trailing silence (<-48 dBFS) with generous pre/post-roll
+            # Gain-invariant thresholds relative to the clip's own speech level (95th-percentile frame dBFS)
+            # so quiet voice-clone samples (e.g. -40 dBFS peak) NEVER have real speech mistaken for silence!
+            sorted_db = sorted(db)
+            ref_db = sorted_db[min(len(sorted_db) - 1, int(0.95 * len(sorted_db)))]
+            if ref_db <= -85.0:
+                shutil.copyfile(input_wav, output_wav)
+                return output_wav, float(total_frames) / float(sr)
+
+            edge_thresh_db = ref_db - 30.0
+            gap_thresh_db = ref_db - 32.0
+
+            # 1. Trim ONLY dead leading & trailing silence (< ref_db - 30 dB) with generous pre/post-roll
             #    so initial consonants and soft trailing syllables NEVER get clipped.
-            active_idx = [i for i, v in enumerate(db) if v > -48.0]
+            active_idx = [i for i, v in enumerate(db) if v > edge_thresh_db]
             if not active_idx:
                 shutil.copyfile(input_wav, output_wav)
                 return output_wav, float(total_frames) / float(sr)
 
             pre_roll_w = 3   # 30ms before first speech
-            post_roll_w = 7  # 70ms after last speech
+            post_roll_w = 8  # 80ms after last speech
             start_w = max(0, active_idx[0] - pre_roll_w)
             end_w = min(n_win, active_idx[-1] + 1 + post_roll_w)
 
-            # 2. Compress ONLY genuinely long internal dead silences (>0.48s strictly below -46 dBFS)
-            #    down to 0.24s (120ms tail + 120ms lead) with a smooth 10ms crossfade.
-            max_pause_w = 48  # 0.48s
-            keep_side_w = 12  # 0.12s each side -> 0.24s pause
-            silent_mask = [v < -46.0 for v in db]
+            # 2. Compress ONLY genuinely long internal dead silences (>0.50s strictly below ref_db - 32 dB)
+            #    down to 0.26s (130ms tail + 130ms lead) with a smooth 10ms crossfade.
+            max_pause_w = 50  # 0.50s
+            keep_side_w = 13  # 0.13s each side -> 0.26s pause
+            silent_mask = [v < gap_thresh_db for v in db]
 
             ranges: list[tuple[int, int]] = []
             seg_start = start_w
