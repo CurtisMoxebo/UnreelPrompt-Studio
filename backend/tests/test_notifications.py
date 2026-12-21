@@ -34,9 +34,12 @@ def test_active_job_endpoint_and_timestamps(client: TestClient) -> None:
     assert empty.json() == {"job": None}
 
     start = client.post(
-        "/generate/custom_video",
+        "/generate",
         headers=headers,
-        json={"character_type": "animated", "genre": "comedy"},
+        json={
+            "title": "Active Test",
+            "clips": [{"script": "A quick comedy clip", "duration_seconds": 5}],
+        },
     )
     assert start.status_code == 202
     data = start.json()
@@ -68,7 +71,7 @@ def test_expo_push_token_validation_and_payloads() -> None:
     completed_job = GenerationJob(
         job_id="job-1",
         user_id="user-1",
-        video_type="custom_video",
+        video_type="video",
         payload={},
         user_ip="127.0.0.1",
         phone_model="Pixel",
@@ -84,7 +87,7 @@ def test_expo_push_token_validation_and_payloads() -> None:
     failed_job = GenerationJob(
         job_id="job-2",
         user_id="user-1",
-        video_type="custom_video",
+        video_type="video",
         payload={},
         user_ip="127.0.0.1",
         phone_model="Pixel",
@@ -112,10 +115,10 @@ async def test_on_job_finished_hook_fires_for_success_and_failure() -> None:
     qm = SingleUserQueueManager(runner=runner, on_job_finished=on_finished)
     qm.start()
 
-    j1 = qm.enqueue(user_id="u1", video_type="custom_video", payload={}, user_ip="1.1.1.1", phone_model="Pixel")
+    j1 = qm.enqueue(user_id="u1", video_type="video", payload={}, user_ip="1.1.1.1", phone_model="Pixel")
     j2 = qm.enqueue(
         user_id="u2",
-        video_type="custom_video",
+        video_type="video",
         payload={"should_fail": True},
         user_ip="2.2.2.2",
         phone_model="Pixel",

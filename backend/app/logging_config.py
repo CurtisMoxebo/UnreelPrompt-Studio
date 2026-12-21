@@ -25,7 +25,6 @@ GENERATION_LOGGER_NAMES = (
     "unreel",
     "unreel.queue",
     "unreel.runpod",
-    "unreel.gemini",
     "unreel.ffmpeg",
 )
 

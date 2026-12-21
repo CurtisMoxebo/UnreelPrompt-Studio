@@ -15,7 +15,7 @@ import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from app.strategies.base import ExecutionPlan
+    from app.pipeline.schemas import VideoPlan
 
 # ---------------------------------------------------------------------------
 # 1. Script / Planning LLM Rulebook (sent to Gemini / Director LLM)
@@ -200,7 +200,7 @@ _CAMERA_LOOK_RE = re.compile(
 )
 
 
-def validate_plan_rules(plan: "ExecutionPlan") -> list[str]:
+def validate_plan_rules(plan: "VideoPlan") -> list[str]:
     """Return non-fatal rulebook QA warnings so mistakes are surfaced in job logs."""
     warnings: list[str] = []
     for clip in plan.clips:

@@ -1,4 +1,4 @@
-"""Video generation, resource upload, and queue status endpoints."""
+"""Single-mode video generation, resource upload, and queue status endpoints."""
 
 from __future__ import annotations
 
@@ -7,11 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
-from pydantic import ValidationError
 
 from app.auth.deps import get_current_user
 from app.db.models import User
-from app.strategies.registry import get_strategy
+from app.pipeline.schemas import VideoGenerationRequest
 
 router = APIRouter(prefix="/generate", tags=["generation"])
 
@@ -55,36 +54,16 @@ async def upload_resource(
     return {"object_key": object_key, "filename": file.filename or f"upload{ext}"}
 
 
-@router.post("/{video_type}", status_code=status.HTTP_202_ACCEPTED)
+@router.post("", status_code=status.HTTP_202_ACCEPTED)
 async def start_generation(
-    video_type: str,
-    body: dict[str, Any],
+    payload: VideoGenerationRequest,
     request: Request,
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
-    try:
-        strategy = get_strategy(video_type)
-    except KeyError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-
-    if not strategy.enabled:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Generation type {video_type!r} is not enabled yet",
-        )
-
-    try:
-        validated = strategy.validate_payload(body)
-    except ValidationError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=exc.errors(include_context=False),
-        ) from exc
-
     phone_model = str(
-        getattr(validated, "phone_model", None)
+        payload.phone_model
         or request.headers.get("x-phone-model")
-        or "Unknown Device"
+        or "Director Studio CLI"
     )[:128]
     user_ip = _extract_client_ip(request)
 
@@ -92,8 +71,8 @@ async def start_generation(
     try:
         job = queue.enqueue(
             user_id=current_user.id,
-            video_type=video_type,
-            payload=validated.model_dump(),
+            video_type="video",
+            payload=payload.model_dump(),
             user_ip=user_ip,
             phone_model=phone_model,
         )

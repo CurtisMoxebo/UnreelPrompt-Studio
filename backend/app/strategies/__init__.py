@@ -1,1 +1,0 @@
-"""Pluggable video generation strategies."""

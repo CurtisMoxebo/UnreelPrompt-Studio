@@ -21,16 +21,11 @@ class Settings(BaseSettings):
 
     database_url: str = "mysql+pymysql://unreel:unreel_dev_pass@127.0.0.1:3306/unreelprompt"
 
-    # Pluggable provider selection (real providers by default)
-    script_provider: str = "gemini"
+    # Pluggable provider selection (real RunPod + R2 providers by default)
     image_provider: str = "runpod"
     video_provider: str = "runpod"
     tts_provider: str = "runpod"
     storage_provider: str = "r2"
-
-    # Gemini API (external script LLM)
-    gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.8-flash"
 
     # RunPod Serverless
     runpod_api_key: str = ""

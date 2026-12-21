@@ -1,4 +1,4 @@
-"""End-to-end regression tests for Custom Video, Personalized Video, DB records, and R2 cleanup."""
+"""End-to-end regression tests for unified single-mode generation, DB records, retry, and R2 cleanup."""
 
 from __future__ import annotations
 
@@ -20,18 +20,37 @@ def _wait_for_job(client: TestClient, headers: dict[str, str], job_id: str) -> d
     raise AssertionError("Job did not finish in time")
 
 
-def test_custom_video_pipeline_db_record_and_r2_cleanup(client: TestClient) -> None:
+def test_single_mode_generation_validation_db_record_and_r2_cleanup(client: TestClient) -> None:
     headers = register_and_get_headers(client, email="creator@example.com", username="creator")
+
+    # Rejects clips over 10 seconds
+    too_long = client.post(
+        "/generate",
+        headers=headers,
+        json={
+            "title": "Too Long",
+            "aspect_ratio": "9:16",
+            "clips": [{"script": "A clip that exceeds 10 seconds", "duration_seconds": 12}],
+        },
+    )
+    assert too_long.status_code == 422
+
+    # Legacy multi-mode endpoints no longer exist
+    assert client.post("/generate/custom_video", headers=headers, json={}).status_code == 404
+    assert client.post("/generate/personalized_video", headers=headers, json={}).status_code == 404
+    assert client.get("/catalog").status_code == 404
+
     start = client.post(
-        "/generate/custom_video",
+        "/generate",
         headers={**headers, "X-Forwarded-For": "203.0.113.42"},
         json={
-            "character_type": "animated",
-            "genre": "scifi",
-            "min_length_seconds": 15,
-            "max_length_seconds": 25,
+            "title": "Sci-Fi Short",
             "aspect_ratio": "9:16",
-            "phone_model": "iPhone 16 Pro",
+            "phone_model": "Director Studio CLI",
+            "clips": [
+                {"script": "Astronaut steps onto glowing alien sand.", "duration_seconds": 6},
+                {"script": "She turns as two moons rise overhead.", "duration_seconds": 5, "use_previous_frame": True},
+            ],
         },
     )
     assert start.status_code == 202
@@ -59,10 +78,10 @@ def test_custom_video_pipeline_db_record_and_r2_cleanup(client: TestClient) -> N
     videos = history.json()
     assert len(videos) == 1
     rec = videos[0]
-    assert rec["video_type"] == "custom_video"
+    assert rec["video_type"] == "video"
     assert rec["user_ip"] == "203.0.113.42"
-    assert rec["phone_model"] == "iPhone 16 Pro"
-    assert rec["length_seconds"] > 0
+    assert rec["phone_model"] == "Director Studio CLI"
+    assert rec["length_seconds"] == 11.0
     assert rec["generation_time_seconds"] >= 0
     assert rec["gpu_execution_seconds"] == final["gpu_execution_seconds"]
     assert rec["estimated_cost_usd"] == final["estimated_cost_usd"]
@@ -77,7 +96,7 @@ def test_custom_video_pipeline_db_record_and_r2_cleanup(client: TestClient) -> N
     assert patched.status_code == 200
     assert patched.json()["title"] == "My Awesome Sci-Fi Short"
 
-    # Confirm saved on phone -> deletes object from storage immediately
+    # Confirm saved -> deletes object from storage immediately
     confirmed = client.post(f"/videos/{rec['id']}/confirm-saved", headers=headers)
     assert confirmed.status_code == 200
     assert confirmed.json()["r2_deleted"] is True
@@ -94,10 +113,9 @@ def test_custom_video_pipeline_db_record_and_r2_cleanup(client: TestClient) -> N
     assert client.get("/videos", headers=headers).json() == []
 
 
-def test_personalized_video_with_uploaded_image_and_prompt_resource(client: TestClient) -> None:
+def test_generation_with_uploaded_image_and_prompt_resource(client: TestClient) -> None:
     headers = register_and_get_headers(client, email="director@example.com", username="director")
 
-    # Upload an image resource
     upload = client.post(
         "/generate/uploads",
         headers=headers,
@@ -107,7 +125,7 @@ def test_personalized_video_with_uploaded_image_and_prompt_resource(client: Test
     uploaded_key = upload.json()["object_key"]
 
     start = client.post(
-        "/generate/personalized_video",
+        "/generate",
         headers=headers,
         json={
             "title": "City Chase",
@@ -154,7 +172,7 @@ def test_personalized_video_with_uploaded_image_and_prompt_resource(client: Test
     videos = client.get("/videos", headers=headers).json()
     assert len(videos) == 1
     assert videos[0]["title"] == "City Chase"
-    assert videos[0]["video_type"] == "personalized_video"
+    assert videos[0]["video_type"] == "video"
     assert videos[0]["length_seconds"] == 19.0
     assert videos[0]["aspect_ratio"] == "16:9"
 
@@ -162,11 +180,13 @@ def test_personalized_video_with_uploaded_image_and_prompt_resource(client: Test
 def test_audio_first_tts_voice_design_and_cross_clip_voice_clone(client: TestClient) -> None:
     headers = register_and_get_headers(client, email="voice@example.com", username="voicedir")
     start = client.post(
-        "/generate/personalized_video",
+        "/generate",
         headers=headers,
         json={
             "title": "Locked Voices Comedy",
             "aspect_ratio": "9:16",
+            "ambient_sound": "airplane_cabin",
+            "captions": True,
             "voice_cast": {
                 "dad": {"voice_description": "Rich expressive 56-year-old father baritone"},
                 "son": {"voice_description": "Clear 24-year-old young man voice"},
@@ -194,25 +214,34 @@ def test_audio_first_tts_voice_design_and_cross_clip_voice_clone(client: TestCli
                     "dialogue": "Go ahead and save him as a PDF.",
                     "voice_instruct": "Cold deadpan delivery",
                 },
+                {
+                    "script": "Silent reaction beat.",
+                    "duration_seconds": 3,
+                    "use_previous_frame": True,
+                    "allow_camera_look": True,
+                },
             ],
         },
     )
     assert start.status_code == 202
     final = _wait_for_job(client, headers, start.json()["job_id"])
     assert final["status"] == "completed", final
-    # Clip 1 designs Dad's voice; Clip 2 designs Son's voice; Clip 3 automatically clones Dad's voice!
     assert any("clip 1 (speaker=dad, mode=voice_design" in line for line in final["logs"])
     assert any("clip 2 (speaker=son, mode=voice_design" in line for line in final["logs"])
     assert any("clip 3 (speaker=dad, mode=voice_clone" in line for line in final["logs"])
+    assert any("Prepared frozen silent WAV for clip 4" in line for line in final["logs"])
     assert any("audio_locked=True" in line for line in final["logs"])
 
 
 def test_retry_failed_job_endpoint(client: TestClient) -> None:
     headers = register_and_get_headers(client, email="retry@example.com", username="retrier")
     start = client.post(
-        "/generate/custom_video",
+        "/generate",
         headers=headers,
-        json={"character_type": "animated", "genre": "comedy"},
+        json={
+            "title": "Retry Test",
+            "clips": [{"script": "A quick clip to test retry", "duration_seconds": 4}],
+        },
     )
     assert start.status_code == 202
     job_id = start.json()["job_id"]

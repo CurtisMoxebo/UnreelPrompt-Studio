@@ -13,7 +13,6 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
-from app.api.catalog import router as catalog_router
 from app.api.generation import router as generation_router
 from app.api.history import router as history_router
 from app.auth.router import router as auth_router
@@ -74,7 +73,6 @@ def create_app(
     )
 
     app.include_router(auth_router)
-    app.include_router(catalog_router)
     app.include_router(generation_router)
     app.include_router(history_router)
 

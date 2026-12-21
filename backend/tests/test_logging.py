@@ -22,5 +22,5 @@ def test_logging_allows_generation_and_silences_noise() -> None:
     assert access_logger.propagate is False
 
     # Content-generation loggers stay active at INFO
-    for name in ("unreel.queue", "unreel.runpod", "unreel.gemini", "unreel.ffmpeg"):
+    for name in ("unreel.queue", "unreel.runpod", "unreel.ffmpeg"):
         assert logging.getLogger(name).getEffectiveLevel() == logging.INFO

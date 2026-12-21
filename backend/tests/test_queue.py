@@ -29,12 +29,12 @@ async def test_only_one_user_runs_at_a_time_and_positions_update() -> None:
     qm = SingleUserQueueManager(runner=fake_runner)
     qm.start()
 
-    job1 = qm.enqueue(user_id="u1", video_type="custom_video", payload={}, user_ip="1.1.1.1", phone_model="iPhone")
+    job1 = qm.enqueue(user_id="u1", video_type="video", payload={}, user_ip="1.1.1.1", phone_model="iPhone")
     # Let event loop pick up job1
     await asyncio.sleep(0.05)
 
-    job2 = qm.enqueue(user_id="u2", video_type="custom_video", payload={}, user_ip="2.2.2.2", phone_model="Pixel")
-    job3 = qm.enqueue(user_id="u3", video_type="custom_video", payload={}, user_ip="3.3.3.3", phone_model="Galaxy")
+    job2 = qm.enqueue(user_id="u2", video_type="video", payload={}, user_ip="2.2.2.2", phone_model="Pixel")
+    job3 = qm.enqueue(user_id="u3", video_type="video", payload={}, user_ip="3.3.3.3", phone_model="Galaxy")
 
     # Verify queue positions while job1 is running
     assert qm.get_queue_position(job1.job_id) == 0
@@ -43,7 +43,7 @@ async def test_only_one_user_runs_at_a_time_and_positions_update() -> None:
 
     # Same user cannot double-enqueue while active or queued
     with pytest.raises(ValueError, match="already have"):
-        qm.enqueue(user_id="u2", video_type="custom_video", payload={}, user_ip="2.2.2.2", phone_model="Pixel")
+        qm.enqueue(user_id="u2", video_type="video", payload={}, user_ip="2.2.2.2", phone_model="Pixel")
 
     # Release all jobs and verify sequential FIFO execution with max_concurrent == 1
     gate.set()

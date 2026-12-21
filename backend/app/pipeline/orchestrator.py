@@ -22,9 +22,9 @@ from app.pipeline.rulebook import (
     apply_video_rules,
     validate_plan_rules,
 )
+from app.pipeline.schemas import VideoGenerationRequest, build_video_plan
 from app.providers.registry import ProviderBundle
 from app.storage.r2 import StorageProvider
-from app.strategies.registry import get_strategy
 
 
 class VideoPipelineOrchestrator:
@@ -45,19 +45,19 @@ class VideoPipelineOrchestrator:
 
     async def run_job(self, job: GenerationJob) -> None:
         started_at = time.monotonic()
-        strategy = get_strategy(job.video_type)
-        validated = strategy.validate_payload(job.payload)
-        job.add_log(f"Validated payload for strategy '{strategy.name}'")
+        validated = VideoGenerationRequest.model_validate(job.payload)
+        job.add_log("Validated video generation payload")
 
         async def report(stage: str, pct: int) -> None:
             job.stage = stage
             job.progress_percent = pct
             job.add_log(f"[{pct}%] {stage}")
 
-        # 1. Script / Plan
+        # 1. Plan
         job.set_step("script", "in_progress")
         t_plan = time.monotonic()
-        plan = await strategy.build_plan(validated, self.providers, report)
+        await report("Preparing clips and resources", 10)
+        plan = build_video_plan(validated)
         job.title = plan.title
         job.set_step("script", "done")
         job.progress_percent = 15
@@ -497,7 +497,7 @@ class VideoPipelineOrchestrator:
             record = VideoRecord(
                 user_id=job.user_id,
                 title=plan.title,
-                video_type=plan.video_type,
+                video_type="video",
                 aspect_ratio=plan.aspect_ratio,
                 length_seconds=total_length,
                 generation_time_seconds=elapsed,

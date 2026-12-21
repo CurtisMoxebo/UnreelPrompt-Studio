@@ -3,15 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import math
 
 from app.providers.base import (
-    AssetSpec,
     AudioResult,
-    ClipSpec,
     ImageProvider,
-    ScriptPlan,
-    ScriptProvider,
     TTSProvider,
     VideoProvider,
 )
@@ -32,53 +27,6 @@ TINY_WAV = (
     b"RIFF$\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00"
     b"\xc0]\x00\x00\x80\xbb\x00\x00\x02\x00\x10\x00data\x00\x00\x00\x00"
 )
-
-
-class MockScriptProvider(ScriptProvider):
-    def __init__(self, delay_seconds: float = 0.0) -> None:
-        self.delay_seconds = delay_seconds
-
-    async def generate_script(
-        self,
-        *,
-        genre: str,
-        character_type: str,
-        min_length_seconds: int,
-        max_length_seconds: int,
-        aspect_ratio: str,
-    ) -> ScriptPlan:
-        if self.delay_seconds > 0:
-            await asyncio.sleep(self.delay_seconds)
-        target = (min_length_seconds + max_length_seconds) / 2.0
-        num_clips = max(1, math.ceil(target / 10.0))
-        per_clip = round(min(10.0, target / num_clips), 1)
-        assets = [
-            AssetSpec(
-                asset_id="char_main",
-                kind="character",
-                prompt=f"Lead {character_type} character for a {genre} short video",
-            ),
-            AssetSpec(
-                asset_id="loc_main",
-                kind="location",
-                prompt=f"Cinematic {genre} setting framed in {aspect_ratio}",
-            ),
-        ]
-        clips = [
-            ClipSpec(
-                index=i,
-                script=f"Clip {i + 1}: {genre} moment with {character_type} lead and ambient sound.",
-                duration_seconds=per_clip,
-                asset_ids=["char_main", "loc_main"],
-                use_previous_frame=i > 0,
-            )
-            for i in range(num_clips)
-        ]
-        return ScriptPlan(
-            title=f"{genre.title()} {character_type.replace('_', ' ').title()} Short",
-            assets=assets,
-            clips=clips,
-        )
 
 
 class MockImageProvider(ImageProvider):

@@ -9,7 +9,7 @@ The script:
   1. Verifies the local backend (http://127.0.0.1:8000/health) is reachable.
   2. Authenticates as your existing UnreelPrompt user so generated videos also appear in mobile History.
   3. Uploads any local media resources (if `local_path` is provided on a resource).
-  4. Submits the production spec to POST /generate/personalized_video.
+  4. Submits the production spec to POST /generate.
   5. Streams live pipeline progress and logs until completed or failed.
   6. Downloads the final stitched MP4 to outputs/<slug>/<slug>.mp4 and writes report.json.
 """
@@ -99,7 +99,7 @@ def _prepare_payload(
     headers: dict[str, str],
     spec_dir: Path,
 ) -> dict[str, Any]:
-    """Upload any local_path resources and return a clean PersonalizedVideoPayload dict."""
+    """Upload any local_path resources and return a clean VideoGenerationRequest dict."""
     prepared_resources: list[dict[str, Any]] = []
     with httpx.Client(timeout=120.0, headers=headers) as client:
         for res in spec.get("resources", []):
@@ -195,7 +195,7 @@ def run_director(
     )
 
     with httpx.Client(timeout=30.0, headers=headers) as client:
-        start_resp = client.post(f"{api_url}/generate/personalized_video", json=payload)
+        start_resp = client.post(f"{api_url}/generate", json=payload)
         if start_resp.status_code >= 400:
             print(f"[error] Submission rejected ({start_resp.status_code}): {start_resp.text}", file=sys.stderr)
             return 1

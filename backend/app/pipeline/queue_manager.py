@@ -129,10 +129,10 @@ class SingleUserQueueManager:
         self,
         *,
         user_id: str,
-        video_type: str,
         payload: dict[str, Any],
         user_ip: str,
         phone_model: str,
+        video_type: str = "video",
     ) -> GenerationJob:
         # Prevent the same user from holding multiple queued/active slots simultaneously
         for existing in self._jobs.values():

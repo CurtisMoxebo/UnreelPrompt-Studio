@@ -1,4 +1,4 @@
-"""Abstract base classes for pluggable Script, Image, and Video AI providers."""
+"""Abstract base classes for pluggable Image, TTS, and Video AI providers."""
 
 from __future__ import annotations
 
@@ -51,33 +51,6 @@ class ClipSpec:
     lead_in_seconds: float = 0.15
     tail_seconds: float = 0.35
     allow_camera_look: bool = False
-
-
-@dataclass
-class ScriptPlan:
-    title: str
-    assets: list[AssetSpec]
-    clips: list[ClipSpec]
-    style_guide: str = ""
-    audio_guide: str = ""
-    voice_cast: dict[str, VoiceProfile] = field(default_factory=dict)
-    ambient_sound: str = "room_tone"
-    sfx_cues: list[SfxCueSpec] = field(default_factory=list)
-    captions: bool = True
-
-
-class ScriptProvider(ABC):
-    @abstractmethod
-    async def generate_script(
-        self,
-        *,
-        genre: str,
-        character_type: str,
-        min_length_seconds: int,
-        max_length_seconds: int,
-        aspect_ratio: str,
-    ) -> ScriptPlan:
-        ...
 
 
 class ImageProvider(ABC):

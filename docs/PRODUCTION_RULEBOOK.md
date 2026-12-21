@@ -1,6 +1,6 @@
 # UnreelPrompt Studio — Master Production Rulebook
 
-This rulebook governs **every AI model and post-production stage** in UnreelPrompt Studio (`Gemini` Script Planner, `FLUX.1-Krea-dev`, `FLUX.1-Kontext-dev`, `Qwen3-TTS`, `LTX-2.5`, and `FFmpeg` Finishing). Its rules are enforced programmatically via [rulebook.py](../backend/app/pipeline/rulebook.py) so every future video avoids the recurring failure modes of multi-model AI video generation.
+This rulebook governs **every AI model and post-production stage** in UnreelPrompt Studio's unified video generation pipeline (`Director Spec Planning`, `FLUX.1-Krea-dev`, `FLUX.1-Kontext-dev`, `Qwen3-TTS`, `LTX-2.5`, and `FFmpeg` Finishing). Its rules are enforced programmatically via [rulebook.py](../backend/app/pipeline/rulebook.py) so every future video avoids the recurring failure modes of multi-model AI video generation.
 
 ---
 

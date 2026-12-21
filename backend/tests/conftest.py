@@ -11,7 +11,6 @@ from app.config import Settings
 from app.main import create_app
 from app.providers.mock_providers import (
     MockImageProvider,
-    MockScriptProvider,
     MockTTSProvider,
     MockVideoProvider,
 )
@@ -27,7 +26,6 @@ def test_app(tmp_path: Path):
         app_env="test",
         secret_key="test-secret-key-for-regression-suite",
         database_url=f"sqlite:///{db_file.as_posix()}",
-        script_provider="mock",
         image_provider="mock",
         video_provider="mock",
         tts_provider="mock",
@@ -36,7 +34,6 @@ def test_app(tmp_path: Path):
     )
     storage = LocalStorageProvider(storage_dir)
     providers = ProviderBundle(
-        script=MockScriptProvider(),
         image=MockImageProvider(storage),
         video=MockVideoProvider(storage),
         tts=MockTTSProvider(storage),

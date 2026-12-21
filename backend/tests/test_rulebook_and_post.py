@@ -25,14 +25,14 @@ from app.pipeline.rulebook import (
     apply_video_rules,
     validate_plan_rules,
 )
+from app.pipeline.schemas import VideoPlan
 from app.providers.base import ClipSpec
-from app.providers.script_prompt import SCRIPT_SYSTEM_PROMPT, parse_script_plan
-from app.strategies.base import ExecutionPlan
 
 
-def test_rulebook_injected_into_script_planner_prompt() -> None:
-    assert "MANDATORY PRODUCTION RULEBOOK" in SCRIPT_SYSTEM_PROMPT
-    assert SCRIPT_PLANNER_RULEBOOK in SCRIPT_SYSTEM_PROMPT
+def test_rulebook_contains_core_guardrails() -> None:
+    assert "MANDATORY PRODUCTION RULEBOOK" in SCRIPT_PLANNER_RULEBOOK
+    assert "EYE-LINE" in SCRIPT_PLANNER_RULEBOOK
+    assert "VOICE CASTING" in SCRIPT_PLANNER_RULEBOOK
 
 
 def test_tts_rules_ground_urgent_female_voice_and_brisk_pace() -> None:
@@ -70,9 +70,8 @@ def test_image_and_video_rules_enforce_eyelines_and_living_acting() -> None:
 
 
 def test_validate_plan_rules_flags_mixed_dialogue_camera_stare() -> None:
-    plan = ExecutionPlan(
+    plan = VideoPlan(
         title="Test",
-        video_type="personalized_video",
         aspect_ratio="9:16",
         clips=[
             ClipSpec(
@@ -183,36 +182,3 @@ def test_stitch_filter_with_soundscape_room_glue_and_captions(tmp_path: Path) ->
     assert "[a_voice][a_bed]amix=inputs=2:duration=first:normalize=0" in fg
     assert "atrim=0:14.000000" in fg
     assert "aresample=48000[aout]" in fg
-
-
-def test_parse_script_plan_reads_new_audio_and_caption_fields() -> None:
-    raw = """
-    {
-      "title": "Plane Joke",
-      "style_guide": "35mm candid",
-      "audio_guide": "Locked voice",
-      "ambient_sound": "airplane_cabin",
-      "captions": true,
-      "voice_cast": {"dad": {"voice_description": "Warm 56-year-old baritone", "language": "English"}},
-      "sfx_cues": [{"clip_index": 0, "offset_seconds": 0.05, "kind": "airplane_chime", "volume_db": -17}],
-      "assets": [],
-      "clips": [
-        {
-          "index": 0,
-          "script": "Dad speaks to son",
-          "speaker": "dad",
-          "dialogue": "Save him as a PDF.",
-          "duration_seconds": 4,
-          "use_previous_frame": false,
-          "allow_camera_look": false
-        }
-      ]
-    }
-    """
-    plan = parse_script_plan(raw, 10, 30)
-    assert plan.ambient_sound == "airplane_cabin"
-    assert plan.captions is True
-    assert "dad" in plan.voice_cast
-    assert len(plan.sfx_cues) == 1
-    assert plan.sfx_cues[0].kind == "airplane_chime"
-    assert plan.clips[0].dialogue == "Save him as a PDF."
