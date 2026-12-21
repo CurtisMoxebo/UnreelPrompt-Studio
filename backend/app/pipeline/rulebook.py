@@ -193,7 +193,7 @@ def apply_video_rules(
 # 5. Pre-Flight Plan QA Validator (catches mixed eye-lines / pacing mistakes)
 # ---------------------------------------------------------------------------
 _CAMERA_LOOK_RE = re.compile(
-    r"\b(stare[sd]?\s+(?:deadpan\s+)?(?:straight\s+)?into\s+the\s+camera|"
+    r"(?<!never\s)(?<!not\s)\b(stare[sd]?\s+(?:deadpan\s+)?(?:straight\s+)?into\s+the\s+camera|"
     r"look(?:s|ing)?\s+(?:straight\s+|directly\s+)?(?:into|at)\s+the\s+camera|"
     r"eyes\s+locked\s+on\s+the\s+lens)\b",
     re.I,

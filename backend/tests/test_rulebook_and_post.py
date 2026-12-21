@@ -84,6 +84,13 @@ def test_validate_plan_rules_flags_mixed_dialogue_camera_stare() -> None:
             ),
             ClipSpec(
                 index=1,
+                script="Father talks to son, never looking at the camera.",
+                duration_seconds=4.0,
+                dialogue="See what I mean?",
+                allow_camera_look=False,
+            ),
+            ClipSpec(
+                index=2,
                 script="Silent reaction: son slowly turns to stare straight into the camera.",
                 duration_seconds=3.0,
                 dialogue=None,
