@@ -1,12 +1,8 @@
-"""Programmatic Production Rulebook injected into every AI model in UnreelPrompt Studio.
+"""Living, general-purpose Production Rulebook injected automatically into every AI model.
 
-Each model in the pipeline receives compact, model-specific guardrails derived from
-docs/PRODUCTION_RULEBOOK.md so every generated video automatically avoids:
-  - Impossible room/seating geometry or divider walls (FLUX.1-Krea / FLUX.1-Kontext)
-  - Camera-staring crowds or abrupt fourth-wall eye-line snaps during dialogue (LTX-2.5)
-  - Frozen "mannequin" listening characters & blurry/deformed hand gestures (LTX-2.5)
-  - Shrill/cartoonish female voices & sluggish theatrical TTS pauses (Qwen3-TTS)
-  - Unnatural dead-air seams or incoherent multi-clip plans (Gemini Script Planner)
+Applies universally to EVERY generated video (any genre, setting, or style). Whenever a QA audit
+catches a recurring visual, lip-sync, continuity, audio, or caption failure, the general rule is
+codified here and in docs/PRODUCTION_RULEBOOK.md so it never repeats on future videos.
 """
 
 from __future__ import annotations
@@ -18,38 +14,43 @@ if TYPE_CHECKING:
     from app.pipeline.schemas import VideoPlan
 
 # ---------------------------------------------------------------------------
-# 1. Script / Planning LLM Rulebook (sent to Gemini / Director LLM)
+# 1. Master Director Planning Rulebook (reference guide for every script/spec)
 # ---------------------------------------------------------------------------
-SCRIPT_PLANNER_RULEBOOK = """MANDATORY PRODUCTION RULEBOOK (apply to EVERY video):
-1. CAMERA & PHYSICAL GEOMETRY:
-   - Never use ambiguous spatial wording like "across the aisle" for side-by-side seats. For side-by-side seated characters (airplane, car, couch, theater), frame the camera straight in front looking squarely back at both people on the same horizontal plane, explicitly naming what is on the far left edge vs far right edge.
-   - Show the visual stakes directly in frame (if someone needs help or an event triggers the scene, visually show them).
-   - When a character addresses a crowd or other people in a room/aisle, position them facing THOSE people (3/4 back or side angle), NEVER staring straight into the camera lens.
+DIRECTOR_RULEBOOK = """MANDATORY GENERAL PRODUCTION RULEBOOK (apply to EVERY video, any genre):
+1. CAMERA, GEOMETRY & IDENTITY:
+   - Specify unambiguous spatial framing. For side-by-side seated scenes, frame straight in front looking squarely back on one horizontal plane and avoid environmental shorthand traps (e.g., never put "windows behind them" in a front-facing seat shot—describe what is directly behind their backs).
+   - Explicitly anchor skin tone, age, and key physical features so wardrobe/role priors never override intended casting.
+   - Visually show the stakes/trigger in frame. When a speaking character addresses a crowd or room, frame them in a 3/4 front-side profile facing those people (showing facial urgency without staring at the camera or turning 100% back-to-camera).
 2. EYE-LINE & FOURTH-WALL DISCIPLINE:
-   - During any spoken dialogue clip, keep eye-lines strictly locked between characters or onto in-scene objects—NEVER have speaking characters stare into the camera unless it is a direct-to-camera monologue/vlog.
-   - NEVER combine dialogue and "turns to stare into the camera" in the same clip. If you want a deadpan camera-look reaction beat, isolate it into its own 2.5-3.5s silent clip (use_previous_frame=true, no dialogue, allow_camera_look=true).
-3. CONTINUOUS LIVING ACTING & HAND SAFETY:
-   - Every visible non-speaking character MUST have continuous subtle life (blinking, breathing, eyebrow tension, slight head shake or side-glance, lips closed)—NEVER frozen or motionless.
-   - Keep hands relaxed below chest level (resting on armrests, laps, seatbacks, or out of frame). Avoid fast face-level hand gestures that smear in video diffusion.
-4. VOICE CASTING & BRISK PACING:
-   - Anchor every voice_description in a grounded adult vocal register (for female urgent/alarmed voices, specify warm mature mezzo-soprano/alto, never shrill or childlike).
-   - Write crisp, conversational dialogue with brisk pacing—avoid long theatrical pauses. Keep total short-form comedy runtime tight (18-26s) with short lead_in (0.12-0.18s) and tail (0.25-0.40s) unless holding a silent beat.
-5. AUDIO SOUNDSCAPE & CAPTIONS:
-   - Always choose a fitting ambient_sound preset ("airplane_cabin", "cafe", "office", "city_street", "rain", "room_tone") and optional sfx_cues so clips never drop into digital dead silence. Never prompt fake sitcom laugh tracks.
+   - During spoken dialogue clips, keep eye-lines strictly locked between characters or onto in-scene objects—never snapping toward the lens (unless a direct-to-camera vlog/monologue).
+   - Never combine dialogue and "stares into the camera" in the same clip; isolate fourth-wall reaction beats into a dedicated 2.5-3.5s silent clip (allow_camera_look=true) and explicitly keep other visible characters looking away from the lens.
+3. LIP-SYNC, CONTINUITY CHAINS & LIVING ACTING:
+   - Cap consecutive use_previous_frame=true chains at 3 handoffs max (4 clips) to prevent cumulative wardrobe/identity morphing.
+   - On speaker-switch handoffs (previous listener becomes new speaker), relax previous_frame_strength to 0.78 and explicitly direct their lips and jaw to open immediately on frame 1.
+   - Every visible listener must stay continuously alive (blinking, breathing, subtle brow/eye reactions, lips closed)—never frozen. Keep hands calm below chest level.
+4. VOICE CASTING, DISTANCE & PACING:
+   - Ground urgent female voices in mature mezzo-soprano/alto registers (never shrill/childlike); keep conversational pacing brisk with tight seams (lead_in 0.12-0.18s, tail 0.25-0.40s).
+   - Match clip mic_distance ("close" | "mid" | "far") to the camera framing so distant callers sound naturally seated in space.
+5. SOUNDSCAPES & CAPTIONS:
+   - Always include an environment-matched ambient_sound preset + subtle room glue so clip cuts never drop into dead vacuum silence. Keep captions pause-aligned and linguistically clean.
 """
+
+# Backward-compatible alias
+SCRIPT_PLANNER_RULEBOOK = DIRECTOR_RULEBOOK
 
 # ---------------------------------------------------------------------------
 # 2. Image Generation Guardrails (FLUX.1-Krea-dev & FLUX.1-Kontext-dev)
 # ---------------------------------------------------------------------------
 IMAGE_POSITIVE_GUARDRAIL = (
-    "Candid 35mm live-action film still with physically coherent room geometry and unified natural lighting, "
-    "authentic human skin texture and fine hair strands, natural relaxed hand posture below chest level, "
-    "zero CGI or waxy sheen, zero split-screen or artificial divider walls."
+    "Candid 35mm live-action film still with physically accurate room and seating geometry, "
+    "unified natural lighting, faithful subject skin tone and facial identity, authentic skin texture "
+    "and fine hair strands, relaxed natural hands below chest level, zero CGI sheen, zero artificial divider walls."
 )
 
 IMAGE_KONTEXT_GUARDRAIL = (
     "Single seamless candid 35mm live-action film still merging all subjects naturally into one unified space "
-    "with matched lighting, coherent seating and background geometry, relaxed natural hands, zero collage seams or divider walls."
+    "with matched lighting, accurate seating and background geometry, faithful subject identity and wardrobe, "
+    "relaxed natural hands, zero collage seams or divider walls."
 )
 
 IMAGE_EYELINE_GUARDRAIL = (
@@ -63,7 +64,7 @@ def apply_image_rules(
     is_kontext: bool = False,
     allow_camera_look: bool = False,
 ) -> str:
-    """Append concise, deduplicated photorealism and geometry guardrails for Flux models."""
+    """Append concise, deduplicated photorealism, identity, and geometry guardrails for Flux models."""
     base = prompt.strip()
     lower = base.lower()
     additions: list[str] = []
@@ -72,7 +73,7 @@ def apply_image_rules(
         if "unified space" not in lower and "zero collage seams" not in lower:
             additions.append(IMAGE_KONTEXT_GUARDRAIL)
     else:
-        if "physically coherent room geometry" not in lower:
+        if "physically accurate room" not in lower and "physically coherent room geometry" not in lower:
             additions.append(IMAGE_POSITIVE_GUARDRAIL)
 
     if not allow_camera_look and "into the camera" not in lower and "at the camera" not in lower:
@@ -100,7 +101,6 @@ def apply_tts_rules(voice_description: str, voice_instruct: str) -> str:
     lower = combined.lower()
 
     additions: list[str] = []
-    # Prevent VoiceDesign from pitching urgent female voices into a shrill cartoon/child register
     if _FEMALE_RE.search(lower) and _HIGH_ENERGY_RE.search(lower) and not _PITCH_ANCHOR_RE.search(lower):
         additions.append(
             "Grounded mature adult female mezzo-soprano voice with realistic chest resonance, never shrill, squeaky, or childlike"
@@ -108,9 +108,10 @@ def apply_tts_rules(voice_description: str, voice_instruct: str) -> str:
     elif not combined:
         additions.append("Clear, grounded natural adult human voice")
 
-    # Prevent slow audiobook/trailer pacing unless explicitly requested
     if not _SLOW_INTENT_RE.search(lower) and not _PACE_ANCHOR_RE.search(lower):
-        additions.append("Natural brisk conversational pace with realistic everyday speech rhythm and no long theatrical pauses")
+        additions.append(
+            "Natural brisk conversational pace with realistic everyday speech rhythm and no long theatrical pauses"
+        )
 
     if not additions:
         return combined
@@ -119,7 +120,7 @@ def apply_tts_rules(voice_description: str, voice_instruct: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 4. Video Motion, Acting & Eye-Line Guardrails (LTX-2.5)
+# 4. Video Motion, Lip-Sync, Continuity & Eye-Line Guardrails (LTX-2.5)
 # ---------------------------------------------------------------------------
 VIDEO_LIVING_ACTING_RULE = (
     "Every visible person in frame remains continuously alive throughout the clip with natural blinking, "
@@ -127,7 +128,8 @@ VIDEO_LIVING_ACTING_RULE = (
 )
 
 VIDEO_HAND_STABILITY_RULE = (
-    "Hands stay calm and natural below chest level with no abrupt face-level hand waving; "
+    "Hands stay calm and resting below chest level with zero abrupt waving near faces or chests; "
+    "wardrobe, buttons, collars, and facial identity stay strictly consistent with frame 1; "
     "smooth realistic 24fps motion with stable background people and zero flickering or morphing."
 )
 
@@ -136,21 +138,43 @@ VIDEO_EYELINE_LOCK_RULE = (
     "never snapping or staring into the camera lens."
 )
 
+VIDEO_SINGLE_CAM_LOOK_RULE = (
+    "Only the single designated reacting character turns their eyes toward the camera lens; "
+    "every other visible person keeps their gaze strictly away from the camera, naturally focused elsewhere."
+)
+
 VIDEO_LIPSYNC_RULE = (
-    "Only the designated speaking character moves their lips and jaw in tight natural sync with the provided voice track; "
+    "Only the designated speaking character clearly parts their lips and animates their jaw, mouth, and cheeks "
+    "in tight natural sync with every syllable of the provided voice track; "
     "all listening characters keep their lips closed while reacting expressively with eyes and brows."
 )
 
+VIDEO_SPEAKER_SWITCH_UNLOCK_RULE = (
+    "Starting immediately on frame 1, the newly speaking character clearly opens their mouth and moves their lips "
+    "and jaw naturally to speak every word—never keeping their mouth sealed shut from the previous frame."
+)
+
 VIDEO_SILENT_RULE = (
-    "No character speaks; every person keeps their mouth naturally closed while conveying emotion through eyes, blinking, and subtle posture shifts."
+    "No character speaks; every person keeps their mouth naturally closed while conveying emotion through eyes, "
+    "blinking, and subtle posture shifts."
 )
 
 LTX_NEGATIVE_PROMPT = (
     "blurry, out of focus, distorted face, deformed hands, extra fingers, blurry waving hands, "
+    "sealed closed mouth while speaking, broken lip sync, morphing clothes, changing shirt collar, "
     "frozen mannequin background person, motionless rigid listener, sudden stare into camera, "
-    "morphing identity, popping background passengers, flickering, jittery motion, waxy CGI skin, "
+    "morphing identity, popping background people, flickering, jittery motion, waxy CGI skin, "
     "split screen, artificial divider wall, low quality, watermark, text overlay, muffled distorted audio, fake laugh track"
 )
+
+# Default vs speaker-switch previous-frame anchor strengths for LTX-2.5
+PREV_FRAME_STRENGTH_DEFAULT = 0.92
+PREV_FRAME_STRENGTH_SPEAKER_SWITCH = 0.78
+
+
+def resolve_previous_frame_strength(*, speaker_switched: bool) -> float:
+    """Relax frame-0 lock on speaker switches so a previously silent character's mouth opens freely."""
+    return PREV_FRAME_STRENGTH_SPEAKER_SWITCH if speaker_switched else PREV_FRAME_STRENGTH_DEFAULT
 
 
 def apply_video_rules(
@@ -158,11 +182,13 @@ def apply_video_rules(
     *,
     has_dialogue: bool = True,
     allow_camera_look: bool = False,
+    speaker_switched: bool = False,
 ) -> str:
-    """Append positive acting, anti-mannequin, hand-safety, and eye-line rules for LTX-2.5.
+    """Append positive acting, lip-sync, anti-mannequin, wardrobe, and eye-line rules for LTX-2.5.
 
     Note: Distilled LTX-2.5 runs at CFG=1.0 where negative prompts have zero mathematical weight,
-    so positive behavioral rules are essential to prevent mannequins, bad hands, and camera snaps.
+    so clear positive behavioral rules are essential to prevent closed-mouth speakers, mannequins,
+    wardrobe drift, bad hands, and accidental camera snaps.
     """
     base = prompt.strip()
     lower = base.lower()
@@ -171,11 +197,17 @@ def apply_video_rules(
     if "continuously alive" not in lower:
         rules.append(VIDEO_LIVING_ACTING_RULE)
 
-    if not allow_camera_look and "never snapping or staring into the camera" not in lower:
-        rules.append(VIDEO_EYELINE_LOCK_RULE)
+    if allow_camera_look:
+        if "single designated reacting character" not in lower:
+            rules.append(VIDEO_SINGLE_CAM_LOOK_RULE)
+    else:
+        if "never snapping or staring into the camera" not in lower:
+            rules.append(VIDEO_EYELINE_LOCK_RULE)
 
     if has_dialogue:
-        if "tight natural sync with the provided voice track" not in lower:
+        if speaker_switched and "never keeping their mouth sealed shut" not in lower:
+            rules.append(VIDEO_SPEAKER_SWITCH_UNLOCK_RULE)
+        if "tight natural sync with every syllable" not in lower:
             rules.append(VIDEO_LIPSYNC_RULE)
     else:
         if "no character speaks" not in lower:
@@ -190,7 +222,7 @@ def apply_video_rules(
 
 
 # ---------------------------------------------------------------------------
-# 5. Pre-Flight Plan QA Validator (catches mixed eye-lines / pacing mistakes)
+# 5. Pre-Flight Plan QA Validator (catches systemic issues before GPU spend)
 # ---------------------------------------------------------------------------
 _CAMERA_LOOK_RE = re.compile(
     r"(?<!never\s)(?<!not\s)\b(stare[sd]?\s+(?:deadpan\s+)?(?:straight\s+)?into\s+the\s+camera|"
@@ -199,19 +231,37 @@ _CAMERA_LOOK_RE = re.compile(
     re.I,
 )
 
+MAX_RECOMMENDED_PREV_FRAME_CHAIN = 3
+
 
 def validate_plan_rules(plan: "VideoPlan") -> list[str]:
-    """Return non-fatal rulebook QA warnings so mistakes are surfaced in job logs."""
+    """Return non-fatal rulebook QA warnings so recurring mistakes are caught before GPU render."""
     warnings: list[str] = []
+    prev_chain = 0
+
     for clip in plan.clips:
         num = clip.index + 1
-        # Flag mixing dialogue + camera stare inside the same clip
+
+        # 1. Track consecutive use_previous_frame chains (prevents cumulative wardrobe/identity morphing)
+        if clip.index > 0 and clip.use_previous_frame:
+            prev_chain += 1
+            if prev_chain == MAX_RECOMMENDED_PREV_FRAME_CHAIN + 1:
+                warnings.append(
+                    f"Rulebook warning (Clip {num}): {prev_chain} consecutive use_previous_frame handoffs "
+                    f"(>{MAX_RECOMMENDED_PREV_FRAME_CHAIN}) risk cumulative wardrobe/identity morphing; "
+                    f"consider an angle cut or locked reference keyframe."
+                )
+        else:
+            prev_chain = 0
+
+        # 2. Flag mixing spoken dialogue + camera stare inside the same clip
         if clip.dialogue and _CAMERA_LOOK_RE.search(clip.script) and not clip.allow_camera_look:
             warnings.append(
                 f"Rulebook warning (Clip {num}): dialogue clip mentions looking/staring into the camera; "
                 f"isolate camera-look beats into a separate silent clip to prevent premature eye-line snaps."
             )
-        # Flag overly long spoken lines that risk exceeding 10s or dragging comedy pace
+
+        # 3. Flag overly long spoken lines that risk exceeding 10s or dragging short-form pace
         if clip.dialogue:
             word_count = len(clip.dialogue.split())
             if word_count > 26:

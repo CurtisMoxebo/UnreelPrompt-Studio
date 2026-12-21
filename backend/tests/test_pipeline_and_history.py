@@ -167,7 +167,7 @@ def test_generation_with_uploaded_image_and_prompt_resource(client: TestClient) 
     assert final["status"] == "completed", final
     assert any("Composed keyframe for clip 1 from 2 refs" in line for line in final["logs"])
     assert any("Generated opening still for clip 3" in line for line in final["logs"])
-    assert any("prev_frame=True, keyframe=False, audio_locked=False, refs=2" in line for line in final["logs"])
+    assert any("prev_frame=True, prev_strength=0.92, speaker_switch=False, keyframe=False, audio_locked=False, refs=2" in line for line in final["logs"])
 
     videos = client.get("/videos", headers=headers).json()
     assert len(videos) == 1
@@ -230,6 +230,7 @@ def test_audio_first_tts_voice_design_and_cross_clip_voice_clone(client: TestCli
     assert any("clip 2 (speaker=son, mode=voice_design" in line for line in final["logs"])
     assert any("clip 3 (speaker=dad, mode=voice_clone" in line for line in final["logs"])
     assert any("Prepared frozen silent WAV for clip 4" in line for line in final["logs"])
+    assert any("prev_strength=0.78, speaker_switch=True" in line for line in final["logs"])
     assert any("audio_locked=True" in line for line in final["logs"])
 
 

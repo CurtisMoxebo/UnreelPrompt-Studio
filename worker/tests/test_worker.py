@@ -111,11 +111,21 @@ def test_ltx25_workflow_text_and_image_modes() -> None:
         reference_image_names=["hero.png", "office.png"],
         previous_frame_name="prev_last.png",
     )
-    # Previous frame locks frame 0 at 0.95 strength with NO conflicting frame-0 LTXVAddGuide nodes
+    # Previous frame locks frame 0 at 0.92 default strength with NO conflicting frame-0 LTXVAddGuide nodes
     assert i2v["8"]["inputs"]["image"] == "prev_last.png"
     assert i2v["9"]["class_type"] == "LTXVImgToVideo"
-    assert i2v["9"]["inputs"]["strength"] == 0.95
+    assert i2v["9"]["inputs"]["strength"] == 0.92
     assert all(n["class_type"] != "LTXVAddGuide" for n in i2v.values())
+
+    # Speaker-switch handoff relaxes frame-0 strength so previously closed lips open freely
+    i2v_switch = build_ltx25_clip_workflow(
+        "Father delivers punchline",
+        duration_seconds=4,
+        aspect_ratio="9:16",
+        previous_frame_name="prev_last.png",
+        previous_frame_strength=0.78,
+    )
+    assert i2v_switch["9"]["inputs"]["strength"] == 0.78
 
 
 def test_ltx25_workflow_frozen_audio_lipsync_mode() -> None:

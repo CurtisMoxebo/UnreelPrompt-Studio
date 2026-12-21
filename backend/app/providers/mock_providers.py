@@ -102,6 +102,7 @@ class MockVideoProvider(VideoProvider):
         reference_image_key: str | None = None,
         reference_image_keys: list[str] | None = None,
         previous_frame_key: str | None = None,
+        previous_frame_strength: float | None = None,
         audio_key: str | None = None,
         negative_prompt: str | None = None,
         seed: int = 42,

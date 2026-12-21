@@ -173,6 +173,7 @@ class RunPodVideoProvider(VideoProvider):
         reference_image_key: str | None = None,
         reference_image_keys: list[str] | None = None,
         previous_frame_key: str | None = None,
+        previous_frame_strength: float | None = None,
         audio_key: str | None = None,
         negative_prompt: str | None = None,
         seed: int = 42,
@@ -193,6 +194,8 @@ class RunPodVideoProvider(VideoProvider):
             payload["reference_image_keys"] = refs
         if previous_frame_key:
             payload["previous_frame_key"] = previous_frame_key
+            if previous_frame_strength is not None:
+                payload["previous_frame_strength"] = round(float(previous_frame_strength), 3)
         if audio_key:
             payload["audio_key"] = audio_key
         if negative_prompt:

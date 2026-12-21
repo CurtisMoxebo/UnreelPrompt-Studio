@@ -155,6 +155,8 @@ def handle_generate_video(
         }
         if payload.get("negative_prompt"):
             wf_kwargs["negative_prompt"] = str(payload["negative_prompt"])
+        if payload.get("previous_frame_strength") is not None:
+            wf_kwargs["previous_frame_strength"] = float(payload["previous_frame_strength"])
         workflow = build_ltx25_clip_workflow(**wf_kwargs)
         outputs = comfy.execute_workflow(workflow, timeout_seconds=1150)
         if not outputs:

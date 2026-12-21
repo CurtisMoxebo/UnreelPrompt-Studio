@@ -20,6 +20,7 @@ from app.pipeline.rulebook import (
     apply_image_rules,
     apply_tts_rules,
     apply_video_rules,
+    resolve_previous_frame_strength,
     validate_plan_rules,
 )
 from app.pipeline.schemas import VideoGenerationRequest, build_video_plan
@@ -157,6 +158,7 @@ class VideoPipelineOrchestrator:
                         tmp_root / f"padded_{clip.index:02d}.wav",
                         lead_in_seconds=clip.lead_in_seconds,
                         target_duration_seconds=clip.duration_seconds,
+                        mic_distance=clip.mic_distance,
                     )
                     padded_key = f"tmp/{job.job_id}/audio/clip_{clip.index:02d}.wav"
                     self.storage.upload_file(local_padded, padded_key, content_type="audio/wav")
@@ -346,6 +348,18 @@ class VideoPipelineOrchestrator:
                 prev_frame_key: str | None = (
                     last_frame_key if (clip.use_previous_frame and last_frame_key) else None
                 )
+                prev_clip = plan.clips[idx - 1] if idx > 0 else None
+                speaker_switched = bool(
+                    prev_frame_key
+                    and clip.dialogue
+                    and prev_clip is not None
+                    and prev_clip.speaker != clip.speaker
+                )
+                prev_strength = (
+                    resolve_previous_frame_strength(speaker_switched=speaker_switched)
+                    if prev_frame_key
+                    else None
+                )
 
                 # Combine Visual Style Guide + Audio/Voice Guide + Clip Script + Rulebook Guardrails
                 prompt_parts = [p for p in (plan.style_guide, plan.audio_guide, clip.script) if p]
@@ -353,6 +367,7 @@ class VideoPipelineOrchestrator:
                     "\n\n".join(prompt_parts),
                     has_dialogue=bool(clip.dialogue),
                     allow_camera_look=clip.allow_camera_look,
+                    speaker_switched=speaker_switched,
                 )
 
                 clip_audio_key = clip_audio_keys.get(idx)
@@ -360,6 +375,7 @@ class VideoPipelineOrchestrator:
                 job.add_log(
                     f"Submitting clip {idx + 1}/{total_clips} to video provider "
                     f"(duration={clip.duration_seconds}s, prev_frame={bool(prev_frame_key)}, "
+                    f"prev_strength={prev_strength}, speaker_switch={speaker_switched}, "
                     f"keyframe={idx in composed_keyframes}, audio_locked={bool(clip_audio_key)}, refs={len(ref_keys)})"
                 )
                 t_clip = time.monotonic()
@@ -370,6 +386,7 @@ class VideoPipelineOrchestrator:
                     output_key=clip_key,
                     reference_image_keys=ref_keys,
                     previous_frame_key=prev_frame_key,
+                    previous_frame_strength=prev_strength,
                     audio_key=clip_audio_key,
                     negative_prompt=LTX_NEGATIVE_PROMPT,
                     seed=base_seed + 100 + idx,

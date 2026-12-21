@@ -55,6 +55,7 @@ class ClipInput(BaseModel):
     lead_in_seconds: float = Field(default=0.15, ge=0.0, le=3.0)
     tail_seconds: float = Field(default=0.35, ge=0.0, le=4.0)
     allow_camera_look: bool = False
+    mic_distance: Literal["close", "mid", "far"] = "close"
 
 
 class VideoGenerationRequest(BaseModel):
@@ -148,6 +149,7 @@ def build_video_plan(payload: VideoGenerationRequest) -> VideoPlan:
             lead_in_seconds=clip.lead_in_seconds,
             tail_seconds=clip.tail_seconds,
             allow_camera_look=clip.allow_camera_look,
+            mic_distance=clip.mic_distance,
         )
         for idx, clip in enumerate(payload.clips)
     ]

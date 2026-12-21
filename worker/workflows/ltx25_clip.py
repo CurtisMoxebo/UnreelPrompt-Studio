@@ -18,8 +18,9 @@ LTX_DISTILLED_SIGMAS_STAGE2 = "0.85, 0.7250, 0.4219, 0.0"
 
 DEFAULT_NEGATIVE_PROMPT = (
     "blurry, out of focus, distorted face, deformed hands, extra fingers, blurry waving hands, "
+    "sealed closed mouth while speaking, broken lip sync, morphing clothes, changing shirt collar, "
     "frozen mannequin background person, motionless rigid listener, sudden stare into camera, "
-    "morphing identity, popping background passengers, flickering, jittery motion, waxy CGI skin, "
+    "morphing identity, popping background people, flickering, jittery motion, waxy CGI skin, "
     "split screen, artificial divider wall, low quality, watermark, text overlay, muffled distorted audio, fake laugh track"
 )
 
@@ -34,6 +35,7 @@ def build_ltx25_clip_workflow(
     reference_image_name: str | None = None,
     reference_image_names: list[str] | None = None,
     previous_frame_name: str | None = None,
+    previous_frame_strength: float | None = None,
     input_audio_name: str | None = None,
     enable_upscale: bool = True,
     negative_prompt: str = DEFAULT_NEGATIVE_PROMPT,
@@ -58,7 +60,14 @@ def build_ltx25_clip_workflow(
             primary_image = next((n for n in reference_image_names if n), None)
         if not primary_image:
             primary_image = reference_image_name
-    primary_strength = 0.95 if previous_frame_name else 0.85
+    if previous_frame_name:
+        primary_strength = (
+            max(0.4, min(1.0, float(previous_frame_strength)))
+            if previous_frame_strength is not None
+            else 0.92
+        )
+    else:
+        primary_strength = 0.85
 
     workflow: dict[str, Any] = {
         "1": {

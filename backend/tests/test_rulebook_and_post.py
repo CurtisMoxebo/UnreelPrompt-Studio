@@ -19,10 +19,12 @@ from app.pipeline.captions import (
 )
 from app.pipeline.ffmpeg_stitcher import FFmpegStitcher
 from app.pipeline.rulebook import (
+    DIRECTOR_RULEBOOK,
     SCRIPT_PLANNER_RULEBOOK,
     apply_image_rules,
     apply_tts_rules,
     apply_video_rules,
+    resolve_previous_frame_strength,
     validate_plan_rules,
 )
 from app.pipeline.schemas import VideoPlan
@@ -30,9 +32,10 @@ from app.providers.base import ClipSpec
 
 
 def test_rulebook_contains_core_guardrails() -> None:
-    assert "MANDATORY PRODUCTION RULEBOOK" in SCRIPT_PLANNER_RULEBOOK
-    assert "EYE-LINE" in SCRIPT_PLANNER_RULEBOOK
-    assert "VOICE CASTING" in SCRIPT_PLANNER_RULEBOOK
+    assert "MANDATORY GENERAL PRODUCTION RULEBOOK" in DIRECTOR_RULEBOOK
+    assert DIRECTOR_RULEBOOK == SCRIPT_PLANNER_RULEBOOK
+    assert "EYE-LINE" in DIRECTOR_RULEBOOK
+    assert "VOICE CASTING" in DIRECTOR_RULEBOOK
 
 
 def test_tts_rules_ground_urgent_female_voice_and_brisk_pace() -> None:
@@ -51,21 +54,30 @@ def test_tts_rules_ground_urgent_female_voice_and_brisk_pace() -> None:
 
 def test_image_and_video_rules_enforce_eyelines_and_living_acting() -> None:
     img_prompt = apply_image_rules("Two people seated on a plane")
-    assert "physically coherent room geometry" in img_prompt.lower()
+    assert "physically accurate room" in img_prompt.lower()
     assert "not posing or staring into the camera" in img_prompt.lower()
 
     kontext_prompt = apply_image_rules("Merge subjects", is_kontext=True, allow_camera_look=True)
     assert "zero collage seams" in kontext_prompt.lower()
     assert "not posing or staring" not in kontext_prompt.lower()
 
-    vid_dialogue = apply_video_rules("Father talks to son", has_dialogue=True, allow_camera_look=False)
+    vid_dialogue = apply_video_rules(
+        "Father talks to son",
+        has_dialogue=True,
+        allow_camera_look=False,
+        speaker_switched=True,
+    )
     assert "continuously alive" in vid_dialogue.lower()
     assert "never snapping or staring into the camera" in vid_dialogue.lower()
     assert "tight natural sync" in vid_dialogue.lower()
+    assert "never keeping their mouth sealed shut" in vid_dialogue.lower()
     assert "below chest level" in vid_dialogue.lower()
+    assert resolve_previous_frame_strength(speaker_switched=True) == 0.78
+    assert resolve_previous_frame_strength(speaker_switched=False) == 0.92
 
     vid_silent_cam = apply_video_rules("Son turns to lens", has_dialogue=False, allow_camera_look=True)
     assert "no character speaks" in vid_silent_cam.lower()
+    assert "single designated reacting character" in vid_silent_cam.lower()
     assert "never snapping or staring into the camera" not in vid_silent_cam.lower()
 
 
@@ -101,6 +113,18 @@ def test_validate_plan_rules_flags_mixed_dialogue_camera_stare() -> None:
     assert len(warnings) == 1
     assert "Clip 1" in warnings[0]
 
+    # Long consecutive use_previous_frame chains (>3 handoffs) also trigger a general warning
+    long_chain = VideoPlan(
+        title="Long Chain",
+        aspect_ratio="9:16",
+        clips=[
+            ClipSpec(index=i, script="Continuing shot", duration_seconds=3.0, use_previous_frame=(i > 0))
+            for i in range(5)
+        ],
+    )
+    chain_warnings = validate_plan_rules(long_chain)
+    assert any("consecutive use_previous_frame" in w for w in chain_warnings)
+
 
 def test_soundscape_wav_synthesis_and_room_glue(tmp_path: Path) -> None:
     out_wav = tmp_path / "cabin.wav"
@@ -129,9 +153,51 @@ def test_soundscape_wav_synthesis_and_room_glue(tmp_path: Path) -> None:
 
 
 def test_captions_chunking_and_ass_generation(tmp_path: Path) -> None:
-    chunks = chunk_dialogue_for_captions("Well stand up then! Go save him... as a P.D.F.")
+    chunks = chunk_dialogue_for_captions("Well stand up then! Go ahead and save him as a P.D.F.")
     assert any("P.D.F." in c for c in chunks)
-    assert all(len(c) <= 26 for c in chunks)
+    # Never strand dangling articles/verbs at the end of a caption card
+    assert not any(c.lower().endswith((" the", " a", " save")) for c in chunks)
+    assert all(len(c) <= 28 for c in chunks)
+
+    son_chunks = chunk_dialogue_for_captions("Dad, seriously? This is NOT the time! Someone literally needs help right now!")
+    assert son_chunks[0] == "Dad, seriously?"
+    assert not any(c.lower().endswith(" the") for c in son_chunks)
+    assert all(c[0].isupper() for c in son_chunks if c in ("Dad, seriously?",))
+
+    # Verify acoustic speech-island alignment skips mid-sentence silence cleanly
+    import math
+    import struct
+
+    wav_path = tmp_path / "two_islands.wav"
+    sr = 16000
+    samples: list[int] = []
+    # 0.2s silence + 0.8s speech island 1 + 0.5s pause + 0.9s speech island 2 + 0.2s silence
+    samples.extend([0] * int(0.2 * sr))
+    samples.extend(int(12000 * math.sin(2 * math.pi * 440 * i / sr)) for i in range(int(0.8 * sr)))
+    samples.extend([0] * int(0.5 * sr))
+    samples.extend(int(12000 * math.sin(2 * math.pi * 440 * i / sr)) for i in range(int(0.9 * sr)))
+    samples.extend([0] * int(0.2 * sr))
+    with wave.open(str(wav_path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+
+    island_segs = build_caption_segments(
+        [
+            ClipCaptionInput(
+                clip_start_seconds=0.0,
+                clip_duration_seconds=2.6,
+                lead_in_seconds=0.2,
+                speech_duration_seconds=2.2,
+                dialogue="First sentence! Second sentence!",
+                wav_path=wav_path,
+            )
+        ]
+    )
+    assert len(island_segs) == 2
+    assert 0.15 <= island_segs[0].start <= 0.25 and island_segs[0].end <= 1.15
+    assert 1.45 <= island_segs[1].start <= 1.55 and island_segs[1].end >= 2.35
 
     segments = build_caption_segments(
         [

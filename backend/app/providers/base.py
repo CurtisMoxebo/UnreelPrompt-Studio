@@ -51,6 +51,7 @@ class ClipSpec:
     lead_in_seconds: float = 0.15
     tail_seconds: float = 0.35
     allow_camera_look: bool = False
+    mic_distance: str = "close"
 
 
 class ImageProvider(ABC):
@@ -115,6 +116,7 @@ class VideoProvider(ABC):
         reference_image_key: str | None = None,
         reference_image_keys: list[str] | None = None,
         previous_frame_key: str | None = None,
+        previous_frame_strength: float | None = None,
         audio_key: str | None = None,
         negative_prompt: str | None = None,
         seed: int = 42,

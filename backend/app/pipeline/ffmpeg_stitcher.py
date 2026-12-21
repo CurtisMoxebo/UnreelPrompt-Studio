@@ -172,12 +172,18 @@ class FFmpegStitcher:
         *,
         lead_in_seconds: float,
         target_duration_seconds: float,
+        mic_distance: str = "close",
     ) -> Path:
-        """Pad TTS audio with clean lead-in silence and trailing hold to exact clip duration."""
+        """Pad TTS audio with clean lead-in silence, optional acoustic distance EQ, and exact clip duration."""
         output_wav.parent.mkdir(parents=True, exist_ok=True)
         if self._has_ffmpeg():
             delay_ms = max(0, int(round(lead_in_seconds * 1000)))
-            filters = []
+            filters: list[str] = []
+            dist = (mic_distance or "close").strip().lower()
+            if dist == "mid":
+                filters.append("highpass=f=150,lowpass=f=7200,aecho=0.85:0.8:23|41:0.15|0.07,volume=-1.5dB")
+            elif dist == "far":
+                filters.append("highpass=f=220,lowpass=f=5400,aecho=0.8:0.8:28|52:0.22|0.11,volume=-3.0dB")
             if delay_ms > 0:
                 filters.append(f"adelay={delay_ms}|{delay_ms}")
             filters.extend(
