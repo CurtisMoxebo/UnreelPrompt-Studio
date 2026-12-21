@@ -64,6 +64,18 @@ IMAGE_ANIME_KONTEXT_GUARDRAIL = (
     "and outfits inside one unified richly illustrated anime environment with matched cel-shaded lighting, zero collage seams."
 )
 
+IMAGE_STYLIZED_GUARDRAIL = (
+    "High-production stylized 3D animated film still with crisp clean geometry, vibrant global illumination, "
+    "consistent stylized character design, expressive readable faces, coherent environmental layout, "
+    "zero photorealistic human skin pores, zero flat 2D comic speed-lines baked into the frame, zero text or watermark."
+)
+
+IMAGE_STYLIZED_KONTEXT_GUARDRAIL = (
+    "Single seamless high-production stylized 3D animated film still preserving exact stylized character proportions, "
+    "outfits, and colors inside one unified 3D environment with matched cinematic lighting, zero collage seams, "
+    "zero photorealistic skin pores."
+)
+
 IMAGE_EYELINE_GUARDRAIL = (
     "Candid third-person cinema still with natural angled head positions and strict in-scene eye-lines; "
     "NO character faces directly at the camera or makes eye contact with the lens."
@@ -90,6 +102,13 @@ def apply_image_rules(
         else:
             if "crisp clean cel-shaded" not in lower:
                 additions.append(IMAGE_ANIME_GUARDRAIL)
+    elif style == "stylized":
+        if is_kontext:
+            if "zero collage seams" not in lower:
+                additions.append(IMAGE_STYLIZED_KONTEXT_GUARDRAIL)
+        else:
+            if "high-production stylized 3d" not in lower:
+                additions.append(IMAGE_STYLIZED_GUARDRAIL)
     else:
         if is_kontext:
             if "unified space" not in lower and "zero collage seams" not in lower:
@@ -218,12 +237,19 @@ def resolve_previous_frame_strength(*, speaker_switched: bool) -> float:
 
 VIDEO_ANIME_STYLE_RULE = (
     "Fluid 24fps high-budget theatrical 2D Japanese anime animation with crisp consistent cel-shaded lineart, "
-    "stable character design and outfit from frame 1, expressive dynamic anime motion, zero 3D CGI or live-action drift."
+    "stable character design and outfit from frame 1, continuous energetic full-body motion and camera movement "
+    "(never freezing like a static poster), zero 3D CGI or live-action drift."
+)
+
+VIDEO_STYLIZED_STYLE_RULE = (
+    "Fluid 24fps high-production stylized 3D animated storytelling with crisp consistent character proportions, "
+    "outfits, and materials from frame 1, continuous energetic character action and smooth dynamic camera movement "
+    "(never freezing into a static still poster), zero live-action photorealistic drift."
 )
 
 VIDEO_OFFSCREEN_NARRATION_RULE = (
     "Voice-over narration scene: on-screen characters do NOT speak or lip-sync to the narrator—every visible character "
-    "acts purely visually through expressive body language, eyes, and facial reactions matching the story."
+    "acts continuously and expressively through full physical motion, gestures, eyes, and dynamic reactions matching the story."
 )
 
 
@@ -249,6 +275,8 @@ def apply_video_rules(
 
     if style == "anime" and "theatrical 2d japanese anime animation" not in lower:
         rules.append(VIDEO_ANIME_STYLE_RULE)
+    elif style == "stylized" and "high-production stylized 3d animated" not in lower:
+        rules.append(VIDEO_STYLIZED_STYLE_RULE)
 
     if "remains subtly alive" not in lower:
         rules.append(VIDEO_LIVING_ACTING_RULE)
@@ -275,7 +303,7 @@ def apply_video_rules(
     if _CRISIS_SCENE_RE.search(lower) and "never smiling" not in lower:
         rules.append(VIDEO_CRISIS_EMOTION_RULE)
 
-    if style != "anime" and "below chest level" not in lower:
+    if style not in ("anime", "stylized") and "below chest level" not in lower:
         rules.append(VIDEO_HAND_STABILITY_RULE)
 
     if not rules:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import shutil
 import subprocess
+import sys
 import wave
 from pathlib import Path
 
@@ -131,40 +132,182 @@ class FFmpegStitcher:
         return output_wav
 
     def trim_tts_silence(self, input_wav: Path, output_wav: Path) -> tuple[Path, float | None]:
-        """Strip dead leading/trailing silence AND cap excessive internal TTS pauses (>0.35s -> 0.22s)."""
+        """Deterministically trim dead leading/trailing silence and compress only excessive (>0.48s) internal gaps.
+
+        Uses zero-dependency stdlib (`wave` + `array` + `math`) RMS energy analysis instead of FFmpeg's
+        `silenceremove` filter (which has a known state-machine bug when combining start_periods +
+        stop_periods=-1 that can silently chop off entire sentences or trailing syllables).
+        """
         output_wav.parent.mkdir(parents=True, exist_ok=True)
-        if self._has_ffmpeg():
-            af = (
-                "silenceremove=start_periods=1:start_silence=0.02:start_threshold=-45dB"
-                ":stop_periods=-1:stop_duration=0.28:stop_threshold=-38dB:stop_silence=0.0,"
-                "areverse,"
-                "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-45dB,"
-                "areverse"
+        try:
+            import array
+            import math
+
+            src_wav = input_wav
+            pcm_tmp: Path | None = None
+            try:
+                with wave.open(str(src_wav), "rb") as w:
+                    n_channels = w.getnchannels()
+                    sampwidth = w.getsampwidth()
+                    sr = w.getframerate()
+                    raw_bytes = w.readframes(w.getnframes())
+            except Exception:
+                # Decode non-PCM WAVs (e.g. float32) to standard PCM16 first
+                if not self._has_ffmpeg():
+                    raise
+                pcm_tmp = output_wav.with_suffix(".pcm16.wav")
+                res = subprocess.run(
+                    [self.ffmpeg_bin, "-y", "-i", str(input_wav), "-c:a", "pcm_s16le", str(pcm_tmp)],
+                    capture_output=True,
+                )
+                if res.returncode != 0 or not pcm_tmp.exists():
+                    raise RuntimeError("FFmpeg PCM16 decode failed")
+                with wave.open(str(pcm_tmp), "rb") as w:
+                    n_channels = w.getnchannels()
+                    sampwidth = w.getsampwidth()
+                    sr = w.getframerate()
+                    raw_bytes = w.readframes(w.getnframes())
+            finally:
+                if pcm_tmp is not None and pcm_tmp.exists():
+                    pcm_tmp.unlink(missing_ok=True)
+
+            if sampwidth != 2 or sr <= 0 or n_channels <= 0 or not raw_bytes:
+                raise ValueError("Unsupported WAV format for RMS trimmer")
+
+            samples = array.array("h")
+            samples.frombytes(raw_bytes)
+            if sys.byteorder != "little":
+                samples.byteswap()
+
+            total_frames = len(samples) // n_channels
+            if total_frames < max(1, int(0.35 * sr)):
+                shutil.copyfile(input_wav, output_wav)
+                return output_wav, float(total_frames) / float(sr)
+
+            win_frames = max(1, sr // 100)  # 10ms RMS windows
+            n_win = total_frames // win_frames
+            if n_win < 10:
+                shutil.copyfile(input_wav, output_wav)
+                return output_wav, float(total_frames) / float(sr)
+
+            inv_scale = 1.0 / 32768.0
+            win_stride = win_frames * n_channels
+            db: list[float] = []
+            for wi in range(n_win):
+                base = wi * win_stride
+                chunk = samples[base : base + win_stride]
+                if n_channels == 1:
+                    sq = sum((s * inv_scale) ** 2 for s in chunk)
+                else:
+                    sq = 0.0
+                    for fi in range(0, win_stride, n_channels):
+                        m = sum(chunk[fi : fi + n_channels]) / float(n_channels) * inv_scale
+                        sq += m * m
+                rms = math.sqrt((sq / float(win_frames)) + 1e-12)
+                db.append(20.0 * math.log10(rms))
+
+            # 1. Trim ONLY dead leading & trailing silence (<-48 dBFS) with generous pre/post-roll
+            #    so initial consonants and soft trailing syllables NEVER get clipped.
+            active_idx = [i for i, v in enumerate(db) if v > -48.0]
+            if not active_idx:
+                shutil.copyfile(input_wav, output_wav)
+                return output_wav, float(total_frames) / float(sr)
+
+            pre_roll_w = 3   # 30ms before first speech
+            post_roll_w = 7  # 70ms after last speech
+            start_w = max(0, active_idx[0] - pre_roll_w)
+            end_w = min(n_win, active_idx[-1] + 1 + post_roll_w)
+
+            # 2. Compress ONLY genuinely long internal dead silences (>0.48s strictly below -46 dBFS)
+            #    down to 0.24s (120ms tail + 120ms lead) with a smooth 10ms crossfade.
+            max_pause_w = 48  # 0.48s
+            keep_side_w = 12  # 0.12s each side -> 0.24s pause
+            silent_mask = [v < -46.0 for v in db]
+
+            ranges: list[tuple[int, int]] = []
+            seg_start = start_w
+            wi = start_w
+            while wi < end_w:
+                if silent_mask[wi]:
+                    run_start = wi
+                    while wi < end_w and silent_mask[wi]:
+                        wi += 1
+                    if (wi - run_start) > max_pause_w and run_start > start_w and wi < end_w:
+                        keep_end = run_start + keep_side_w
+                        if keep_end > seg_start:
+                            ranges.append((seg_start * win_frames, keep_end * win_frames))
+                        seg_start = wi - keep_side_w
+                else:
+                    wi += 1
+            end_frame = total_frames if end_w >= n_win else end_w * win_frames
+            if end_frame > seg_start * win_frames:
+                ranges.append((seg_start * win_frames, end_frame))
+
+            edge_start_f = start_w * win_frames
+            edge_only_frames = end_frame - edge_start_f
+
+            if len(ranges) == 1:
+                s0, s1 = ranges[0]
+                out_samples = array.array("h", samples[s0 * n_channels : s1 * n_channels])
+            elif len(ranges) > 1:
+                xfade_f = min(max(1, sr // 100), 240)  # ~10ms smooth crossfade
+                s0, s1 = ranges[0]
+                out_samples = array.array("h", samples[s0 * n_channels : s1 * n_channels])
+                for nxt_s, nxt_e in ranges[1:]:
+                    nxt_chunk = samples[nxt_s * n_channels : nxt_e * n_channels]
+                    cur_f = len(out_samples) // n_channels
+                    nxt_f = len(nxt_chunk) // n_channels
+                    n_ov = min(xfade_f, cur_f // 2, nxt_f // 2)
+                    if n_ov > 4:
+                        ov_base = (cur_f - n_ov) * n_channels
+                        for k in range(n_ov):
+                            alpha = float(k) / float(n_ov - 1)
+                            inv_a = 1.0 - alpha
+                            for ch in range(n_channels):
+                                idx_a = ov_base + k * n_channels + ch
+                                idx_b = k * n_channels + ch
+                                val = int(round(out_samples[idx_a] * inv_a + nxt_chunk[idx_b] * alpha))
+                                out_samples[idx_a] = max(-32768, min(32767, val))
+                        out_samples.extend(nxt_chunk[n_ov * n_channels :])
+                    else:
+                        out_samples.extend(nxt_chunk)
+            else:
+                out_samples = array.array("h", samples[edge_start_f * n_channels : end_frame * n_channels])
+
+            trimmed_frames = len(out_samples) // n_channels
+            trimmed_dur = float(trimmed_frames) / float(sr)
+            edge_only_dur = float(edge_only_frames) / float(sr)
+            # Hard speech-retention guardrail: never lose active speech
+            if trimmed_dur < max(0.35, 0.55 * edge_only_dur):
+                logger.warning(
+                    "RMS trimmer guard tripped for %s (trimmed=%.2fs vs edge=%.2fs); keeping edge-trimmed audio",
+                    input_wav.name,
+                    trimmed_dur,
+                    edge_only_dur,
+                )
+                out_samples = array.array("h", samples[edge_start_f * n_channels : end_frame * n_channels])
+                trimmed_dur = edge_only_dur
+
+            if sys.byteorder != "little":
+                out_samples.byteswap()
+            with wave.open(str(output_wav), "wb") as w_out:
+                w_out.setnchannels(n_channels)
+                w_out.setsampwidth(2)
+                w_out.setframerate(sr)
+                w_out.writeframes(out_samples.tobytes())
+
+            logger.info(
+                "Trimmed TTS silence %s -> %s (orig=%.2fs -> trimmed=%.2fs)",
+                input_wav.name,
+                output_wav.name,
+                float(total_frames) / float(sr),
+                trimmed_dur,
             )
-            cmd = [
-                self.ffmpeg_bin,
-                "-y",
-                "-i",
-                str(input_wav),
-                "-af",
-                af,
-                "-c:a",
-                "pcm_s16le",
-                str(output_wav),
-            ]
-            result = subprocess.run(cmd, capture_output=True)
-            if result.returncode == 0 and output_wav.exists() and output_wav.stat().st_size > 44:
-                trimmed_dur = self.probe_audio_duration(output_wav)
-                if trimmed_dur is not None and trimmed_dur >= 0.35:
-                    logger.info(
-                        "Trimmed TTS silence %s -> %s (duration=%.2fs)",
-                        input_wav.name,
-                        output_wav.name,
-                        trimmed_dur,
-                    )
-                    return output_wav, trimmed_dur
-        shutil.copyfile(input_wav, output_wav)
-        return output_wav, None
+            return output_wav, trimmed_dur
+        except Exception as exc:
+            logger.warning("RMS TTS silence trimmer fallback for %s: %s", input_wav.name, exc)
+            shutil.copyfile(input_wav, output_wav)
+            return output_wav, self.probe_audio_duration(output_wav)
 
     def pad_audio_to_duration(
         self,

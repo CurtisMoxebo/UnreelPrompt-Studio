@@ -108,6 +108,23 @@ def test_image_and_video_rules_enforce_eyelines_and_living_acting() -> None:
     assert "voice-over narration scene" in anime_vid.lower()
     assert "in tight sync with every syllable" not in anime_vid.lower()
 
+    # Stylized 3D (e.g. blocky Minecraft/Roblox style) must NOT inject 35mm live-action or 2D anime rules
+    stylized_img = apply_image_rules("Blocky 3D town street under AI tower", visual_style="stylized")
+    assert "high-production stylized 3d" in stylized_img.lower()
+    assert "35mm live-action" not in stylized_img.lower()
+    assert "2d japanese anime" not in stylized_img.lower()
+
+    stylized_vid = apply_video_rules(
+        "Blocky character walks down the street as drone hovers",
+        has_dialogue=True,
+        visual_style="stylized",
+        offscreen_narration=True,
+    )
+    assert "high-production stylized 3d animated" in stylized_vid.lower()
+    assert "never freezing into a static still poster" in stylized_vid.lower()
+    assert "voice-over narration scene" in stylized_vid.lower()
+    assert "below chest level" not in stylized_vid.lower()
+
 
 def test_validate_plan_rules_flags_mixed_dialogue_camera_stare() -> None:
     plan = VideoPlan(
@@ -217,6 +234,20 @@ def test_captions_chunking_and_ass_generation(tmp_path: Path) -> None:
     assert abs(projected[-1].start - 1.56) < 0.01
     assert abs(projected[-1].end - 2.20) < 0.01
 
+    # Missing leading Whisper tokens must NEVER create overlapping timestamps with matched trailing words
+    partial_proj = project_whisper_timestamps_to_script(
+        ["And", "me?", "I", "was", "the", "clumsiest", "kid", "alive!", "Everyone", "called", "me", "Trip."],
+        [
+            TimedWord("everyone", 0.30, 0.70),
+            TimedWord("called", 0.72, 1.00),
+            TimedWord("me", 1.02, 1.15),
+            TimedWord("trip", 1.16, 1.50),
+        ],
+        clip_duration=2.0,
+    )
+    for a, b in zip(partial_proj, partial_proj[1:]):
+        assert a.start <= a.end <= b.start + 1e-6
+
     # Short sentence ("Dad, seriously?") must NEVER split into a 1-word blink card on a brief pause
     from app.pipeline.captions import _group_tokens_into_cards
 
@@ -321,3 +352,36 @@ def test_stitch_filter_with_soundscape_room_glue_and_captions(tmp_path: Path) ->
     assert "[3:a]aresample=48000" in fg_narr
     assert "[4:a]aresample=48000" in fg_narr
     assert "[a_voice][a_bed]amix=inputs=2:duration=first:normalize=0" in fg_narr
+
+
+def test_pure_python_trim_tts_silence_preserves_multi_sentence_speech(tmp_path: Path) -> None:
+    """Multi-sentence WAVs with natural pauses must NEVER drop sentences or clip trailing syllables."""
+    import math
+    import struct
+
+    sr = 24000
+    samples: list[int] = []
+    # 0.40s dead lead + 1.00s sent1 + 0.35s natural pause + 1.00s sent2 + 0.90s long dead pause + 1.00s sent3 + 0.50s dead tail
+    # Total raw = 5.15s; speech = 3.00s; natural pause = 0.35s kept; 0.90s long pause -> ~0.24s; pre/post roll ~0.10s
+    # Expected trimmed ~= 3.00 + 0.35 + 0.24 + 0.10 = ~3.69s (well above 3.4s, well below 4.1s)
+    samples.extend([0] * int(0.40 * sr))
+    samples.extend(int(14000 * math.sin(2 * math.pi * 220 * i / sr)) for i in range(int(1.00 * sr)))
+    samples.extend([0] * int(0.35 * sr))
+    samples.extend(int(14000 * math.sin(2 * math.pi * 330 * i / sr)) for i in range(int(1.00 * sr)))
+    samples.extend([0] * int(0.90 * sr))
+    samples.extend(int(14000 * math.sin(2 * math.pi * 440 * i / sr)) for i in range(int(1.00 * sr)))
+    samples.extend([0] * int(0.50 * sr))
+
+    raw_wav = tmp_path / "multi_sent.wav"
+    out_wav = tmp_path / "multi_sent_trimmed.wav"
+    with wave.open(str(raw_wav), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+
+    stitcher = FFmpegStitcher()
+    res_path, trimmed_dur = stitcher.trim_tts_silence(raw_wav, out_wav)
+    assert res_path == out_wav and out_wav.exists()
+    assert trimmed_dur is not None
+    assert 3.45 <= trimmed_dur <= 3.95, f"Unexpected trimmed duration: {trimmed_dur:.2f}s"

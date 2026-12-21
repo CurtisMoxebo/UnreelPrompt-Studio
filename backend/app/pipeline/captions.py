@@ -237,6 +237,7 @@ def project_whisper_timestamps_to_script(
                 cur = nxt
 
     # Fill any remaining None slots by interpolating cleanly between nearest known neighbors
+    # without ever pushing timestamps past the next known anchor (strict monotonic non-overlap).
     n = len(script_tokens)
     first_t = merged_whisper[0].start
     last_t = min(clip_duration - 0.04, merged_whisper[-1].end)
@@ -248,28 +249,39 @@ def project_whisper_timestamps_to_script(
         end_idx = idx
         while end_idx < n and assigned[end_idx] is None:
             end_idx += 1
-        left_t = assigned[idx - 1][1] if idx > 0 and assigned[idx - 1] is not None else first_t
-        right_t = assigned[end_idx][0] if end_idx < n and assigned[end_idx] is not None else last_t
-        if right_t <= left_t + 0.04:
-            right_t = min(clip_duration - 0.04, left_t + 0.18 * (end_idx - idx))
+        has_left = idx > 0 and assigned[idx - 1] is not None
+        has_right = end_idx < n and assigned[end_idx] is not None
+        left_t = assigned[idx - 1][1] if has_left else 0.0
+        right_t = assigned[end_idx][0] if has_right else last_t
+        if not has_left and has_right:
+            # Missing leading tokens: fit strictly inside [0.0, right_t] so they never overlap right_t
+            left_t = max(0.0, min(first_t, right_t - 0.04 * (end_idx - idx)))
+        elif not has_right:
+            if right_t <= left_t + 0.04:
+                right_t = min(clip_duration - 0.04, left_t + 0.18 * (end_idx - idx))
+        if right_t < left_t:
+            right_t = left_t
         sub = script_tokens[idx:end_idx]
         weights = [max(1.0, float(len(_normalize_for_match(t)))) for t in sub]
         total_w = sum(weights)
+        span = max(0.0, right_t - left_t)
         cur = left_t
         for k, wt in enumerate(weights):
-            dur = (right_t - left_t) * (wt / total_w)
+            dur = span * (wt / total_w)
             nxt = right_t if k == len(weights) - 1 else cur + dur
-            assigned[idx + k] = (cur, max(cur + 0.04, nxt))
+            assigned[idx + k] = (cur, max(cur, nxt))
             cur = nxt
         idx = end_idx
 
     result: list[TimedWord] = []
+    prev_end = 0.0
     for tok, bounds in zip(script_tokens, assigned):
         assert bounds is not None
         s, e = bounds
-        s = max(0.0, min(clip_duration - 0.05, s))
-        e = max(s + 0.04, min(clip_duration - 0.03, e))
+        s = max(prev_end, max(0.0, min(clip_duration - 0.05, s)))
+        e = max(s + 0.02, min(clip_duration - 0.03, e))
         result.append(TimedWord(text=tok, start=s, end=e))
+        prev_end = e
     return result
 
 
@@ -621,7 +633,16 @@ def build_caption_segments(clips: Sequence[ClipCaptionInput]) -> list[CaptionSeg
                 )
             )
 
-    return segments
+    # Final hard non-overlap invariant: guarantee strictly monotonic, non-overlapping ASS cards
+    cleaned: list[CaptionSegment] = []
+    for seg in sorted(segments, key=lambda x: (x.start, x.end)):
+        s = seg.start
+        e = seg.end
+        if cleaned and s < cleaned[-1].end:
+            s = cleaned[-1].end
+        if e > s + 0.06:
+            cleaned.append(CaptionSegment(start=s, end=e, text=seg.text))
+    return cleaned
 
 
 def _escape_ass_text(text: str) -> str:
