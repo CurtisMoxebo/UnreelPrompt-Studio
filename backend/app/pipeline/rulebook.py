@@ -26,10 +26,10 @@ DIRECTOR_RULEBOOK = """MANDATORY GENERAL PRODUCTION RULEBOOK (apply to EVERY vid
    - Keep all dialogue and reaction eye-lines strictly inside the scene (looking at each other, down/away, or at in-scene objects)—keep the speaker's head consistently angled toward their partner on every syllable with zero forward head-rolls or exaggerated O-mouths toward the lens.
 3. LIP-SYNC, CONTINUITY CHAINS & LIVING ACTING:
    - Cap consecutive use_previous_frame=true chains at 3 handoffs max (4 clips) to prevent cumulative wardrobe/identity morphing.
-   - On speaker-switch handoffs (previous listener becomes new speaker), relax previous_frame_strength to 0.78 and explicitly direct their lips and jaw to open immediately on frame 1.
+   - On speaker-switch handoffs (previous listener becomes new speaker), relax previous_frame_strength to 0.78, keep the speaker's mouth clearly visible in an open 3/4 angle (never buried in deep profile while the listener faces openly toward the lens), and lock every listener's lips strictly shut.
    - Every visible listener must stay continuously alive (blinking, breathing, subtle brow/eye reactions, lips closed)—never frozen. Keep hands calm below chest level.
 4. VOICE CASTING, DISTANCE & PACING:
-   - Ground urgent female voices in mature mezzo-soprano/alto registers (never shrill/childlike); keep conversational pacing brisk with tight seams (lead_in 0.12-0.18s, tail 0.25-0.40s).
+   - For urgent female voices, anchor unmistakably feminine adult woman registers (NEVER use "breathless" which sounds childlike, and NEVER use "deep-chested"/"low-pitched" which can flip Qwen3-TTS into a male voice); keep conversational pacing brisk with tight seams (lead_in 0.12-0.18s, tail 0.25-0.40s).
    - Match clip mic_distance ("close" | "mid" | "far") to the camera framing so distant callers sound naturally seated in space.
 5. SOUNDSCAPES & CAPTIONS:
    - Always include an environment-matched ambient_sound preset + subtle room glue so clip cuts never drop into dead vacuum silence. Keep captions pause-aligned and linguistically clean.
@@ -90,27 +90,28 @@ def apply_image_rules(
 # ---------------------------------------------------------------------------
 _FEMALE_RE = re.compile(r"\b(female|woman|lady|attendant|mother|mom|girlfriend|wife|sister|she|her)\b", re.I)
 _HIGH_ENERGY_RE = re.compile(r"\b(urgent|alarmed|panick\w*|scream\w*|shout\w*|yell\w*|loud|calling|emergency|desperat\w*|fear)\b", re.I)
-_PITCH_ANCHOR_RE = re.compile(r"\b(alto|mezzo|contralto|baritone|tenor|bass|low[- ]pitch|deep[- ]chested|warm medium)\b", re.I)
-_BREATHLESS_RE = re.compile(r"\bbreathless\b,?\s*", re.I)
+_PITCH_ANCHOR_RE = re.compile(r"\b(feminine\s+\d+|unmistakably\s+feminine|mezzo-soprano|baritone|tenor|bass|warm\s+medium)\b", re.I)
+_FEMALE_BAD_TOKENS_RE = re.compile(r"\b(breathless|deep[- ]chested|low[- ]pitched|chest\s+resonance)\b,?\s*", re.I)
 _SLOW_INTENT_RE = re.compile(r"\b(slow|whisper|sleepy|solemn|meditative|cinematic trailer|narrator)\b", re.I)
 _PACE_ANCHOR_RE = re.compile(r"\b(brisk|fast|snappy|quick|conversational pace|natural pace)\b", re.I)
 
 
 def apply_tts_rules(voice_description: str, voice_instruct: str) -> str:
-    """Build a grounded Qwen3-TTS VoiceDesign instruction preventing shrill voices and sluggish pacing."""
+    """Build a grounded Qwen3-TTS VoiceDesign instruction preventing shrill, male-flipped, or sluggish voices."""
     parts = [p.strip().rstrip(".") for p in (voice_description, voice_instruct) if p and p.strip()]
     combined = ". ".join(parts)
     lower = combined.lower()
 
-    # Strip "breathless" on adult female urgent voices (reliably pushes VoiceDesign young/bright)
-    if _FEMALE_RE.search(lower) and _BREATHLESS_RE.search(combined):
-        combined = _BREATHLESS_RE.sub("", combined).strip(" ,.")
+    # Strip tokens that reliably break female VoiceDesign ("breathless" -> childlike; "deep-chested" -> male voice)
+    if _FEMALE_RE.search(lower) and _FEMALE_BAD_TOKENS_RE.search(combined):
+        combined = _FEMALE_BAD_TOKENS_RE.sub("", combined)
+        combined = re.sub(r"\s{2,}", " ", combined).strip(" ,.")
         lower = combined.lower()
 
     additions: list[str] = []
     if _FEMALE_RE.search(lower) and _HIGH_ENERGY_RE.search(lower) and not _PITCH_ANCHOR_RE.search(lower):
         additions.append(
-            "Grounded mature adult female deep-chested alto/mezzo-soprano voice with realistic chest resonance, never shrill, squeaky, or childlike"
+            "Unmistakably feminine 32-year-old adult woman's voice with realistic natural female pitch, never male-sounding, never shrill or childlike"
         )
     elif not combined:
         additions.append("Clear, grounded natural adult human voice")
@@ -158,8 +159,9 @@ VIDEO_LIPSYNC_RULE = (
 )
 
 VIDEO_SPEAKER_SWITCH_UNLOCK_RULE = (
-    "Starting immediately on frame 1, the newly speaking character clearly opens their mouth and moves their lips "
-    "and jaw naturally to speak every word—never keeping their mouth sealed shut from the previous frame."
+    "Starting immediately on frame 1, ONLY the newly speaking character keeps their face in an open three-quarter angle "
+    "with their mouth clearly visible, parting their lips and moving their jaw cleanly to speak every word—never keeping "
+    "their mouth sealed shut—while every non-speaking listener keeps their lips firmly pressed shut with zero mouth opening."
 )
 
 VIDEO_SILENT_RULE = (

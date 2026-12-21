@@ -42,11 +42,13 @@ def test_rulebook_contains_core_guardrails() -> None:
 
 def test_tts_rules_ground_urgent_female_voice_and_brisk_pace() -> None:
     out = apply_tts_rules(
-        "30-year-old female airline flight attendant voice",
+        "30-year-old female airline flight attendant, deep-chested voice",
         "Breathless, urgent, alarmed, loud clear projection calling down a crowded aisle",
     )
     assert "breathless" not in out.lower()
-    assert "mezzo-soprano" in out.lower()
+    assert "deep-chested" not in out.lower()
+    assert "unmistakably feminine" in out.lower()
+    assert "never male-sounding" in out.lower()
     assert "never shrill" in out.lower()
     assert "conversational pace" in out.lower()
 
