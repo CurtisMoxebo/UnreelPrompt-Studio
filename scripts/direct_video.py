@@ -306,10 +306,15 @@ def run_director(
     # 4. Poll until completed or failed, streaming new log lines live
     printed_logs = 0
     t0 = time.monotonic()
-    with httpx.Client(timeout=30.0, headers=headers) as client:
+    with httpx.Client(timeout=120.0, headers=headers) as client:
         while True:
-            resp = client.get(f"{api_url}/generate/jobs/{job_id}")
-            resp.raise_for_status()
+            try:
+                resp = client.get(f"{api_url}/generate/jobs/{job_id}")
+                resp.raise_for_status()
+            except (httpx.ReadTimeout, httpx.ConnectTimeout):
+                # Long multi-clip FFmpeg + Whisper stitches can momentarily occupy the single API worker
+                time.sleep(poll_interval)
+                continue
             snap = resp.json()
 
             logs: list[str] = snap.get("logs") or []
