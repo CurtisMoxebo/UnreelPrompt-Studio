@@ -199,6 +199,7 @@ def test_dispatch_job_routes_generate_image_and_video(tmp_path: Path) -> None:
             "prompt": "clip 1",
             "duration_seconds": 5,
             "reference_image_key": "tmp/hero.png",
+            "negative_prompt": "frozen mannequin, deformed hands",
             "output_key": "tmp/clip1.mp4",
         },
         comfy=comfy,
@@ -206,6 +207,9 @@ def test_dispatch_job_routes_generate_image_and_video(tmp_path: Path) -> None:
     )
     assert res_vid == {"output_key": "tmp/clip1.mp4", "task": "generate_video"}
     storage.upload_file.assert_called_with(fake_vid, "tmp/clip1.mp4", content_type="video/mp4")
+    # Verify custom negative_prompt reached LTX-2.5 node 6
+    ltx_wf = comfy.execute_workflow.call_args_list[1][0][0]
+    assert ltx_wf["6"]["inputs"]["text"] == "frozen mannequin, deformed hands"
 
 
 def test_dispatch_job_rejects_unknown_task() -> None:

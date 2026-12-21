@@ -17,8 +17,10 @@ LTX_DISTILLED_SIGMAS_STAGE1 = "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0
 LTX_DISTILLED_SIGMAS_STAGE2 = "0.85, 0.7250, 0.4219, 0.0"
 
 DEFAULT_NEGATIVE_PROMPT = (
-    "blurry, out of focus, distorted face, deformed hands, extra fingers, morphing identity, "
-    "flickering, jittery motion, low quality, watermark, text overlay, muffled distorted audio"
+    "blurry, out of focus, distorted face, deformed hands, extra fingers, blurry waving hands, "
+    "frozen mannequin background person, motionless rigid listener, sudden stare into camera, "
+    "morphing identity, popping background passengers, flickering, jittery motion, waxy CGI skin, "
+    "split screen, artificial divider wall, low quality, watermark, text overlay, muffled distorted audio, fake laugh track"
 )
 
 

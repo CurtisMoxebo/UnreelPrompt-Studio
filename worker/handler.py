@@ -141,18 +141,21 @@ def handle_generate_video(
             local_audio = storage.download_file(audio_key, tmp_root / f"aud_{Path(audio_key).name}")
             input_audio_name = comfy.upload_input_audio(local_audio)
 
-        workflow = build_ltx25_clip_workflow(
-            prompt=payload["prompt"],
-            duration_seconds=float(payload.get("duration_seconds", 5.0)),
-            aspect_ratio=payload.get("aspect_ratio", "9:16"),
-            fps=int(payload.get("fps", 24)),
-            seed=int(payload.get("seed", 42)),
-            steps=int(payload.get("steps", 8)),
-            reference_image_names=ref_image_names,
-            previous_frame_name=prev_frame_name,
-            input_audio_name=input_audio_name,
-            enable_upscale=bool(payload.get("enable_upscale", True)),
-        )
+        wf_kwargs: dict[str, Any] = {
+            "prompt": payload["prompt"],
+            "duration_seconds": float(payload.get("duration_seconds", 5.0)),
+            "aspect_ratio": payload.get("aspect_ratio", "9:16"),
+            "fps": int(payload.get("fps", 24)),
+            "seed": int(payload.get("seed", 42)),
+            "steps": int(payload.get("steps", 8)),
+            "reference_image_names": ref_image_names,
+            "previous_frame_name": prev_frame_name,
+            "input_audio_name": input_audio_name,
+            "enable_upscale": bool(payload.get("enable_upscale", True)),
+        }
+        if payload.get("negative_prompt"):
+            wf_kwargs["negative_prompt"] = str(payload["negative_prompt"])
+        workflow = build_ltx25_clip_workflow(**wf_kwargs)
         outputs = comfy.execute_workflow(workflow, timeout_seconds=1150)
         if not outputs:
             raise RuntimeError("LTX-2.5 workflow produced no output video")
