@@ -15,6 +15,8 @@ This is a **living, general-purpose production rulebook** applied automatically 
 5. **Show the Visual Stakes & Use 3/4 Angles for Crowd/Room Callers:**
    - Visually show whatever triggers the scene (person, prop, event) inside the frame.
    - When a speaking character addresses other people in a room, crowd, or corridor, frame them in a **three-quarter front-side profile** aimed toward those people—showing their urgent face and moving mouth WITHOUT staring dead-center into the camera lens AND WITHOUT turning 100% back-to-camera.
+6. **Pre-Video Keyframe Gate (`--preview-keyframes` → Inspect → `--use-previewed-keyframes`):**
+   - Always preview and visually inspect the opening Flux stills (~45s, ~\$0.03) **before** launching a full multi-clip LTX-2.5 render. Fix any wrong casting, skin tone, seating geometry, or awkward blocking at the image stage, then lock those exact approved PNGs as Frame 0 via `--use-previewed-keyframes`.
 
 ---
 

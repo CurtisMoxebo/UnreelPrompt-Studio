@@ -261,3 +261,45 @@ def test_retry_failed_job_endpoint(client: TestClient) -> None:
     assert new_job_id != job_id
     final = _wait_for_job(client, headers, new_job_id)
     assert final["status"] == "completed"
+
+
+def test_preview_keyframes_returns_base64_stills_without_running_video(client: TestClient) -> None:
+    import base64
+
+    headers = register_and_get_headers(client, email="preview@example.com", username="previewer")
+    resp = client.post(
+        "/generate/preview-keyframes",
+        headers=headers,
+        json={
+            "title": "Keyframe QA",
+            "aspect_ratio": "9:16",
+            "style_guide": "Candid 35mm cinema still.",
+            "clips": [
+                {
+                    "script": "Clip 1 opening shot.",
+                    "keyframe_prompt": "Wide shot of a cafe counter.",
+                    "duration_seconds": 5,
+                },
+                {
+                    "script": "Clip 2 continues clip 1.",
+                    "duration_seconds": 4,
+                    "use_previous_frame": True,
+                },
+                {
+                    "script": "Clip 3 new angle.",
+                    "keyframe_prompt": "Close-up two-shot at booth.",
+                    "duration_seconds": 5,
+                    "use_previous_frame": False,
+                },
+            ],
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["title"] == "Keyframe QA"
+    kfs = data["keyframes"]
+    # Only clips with fresh keyframes (clip 0 and clip 2) are returned; clip 1 uses prev_frame
+    assert [k["clip_index"] for k in kfs] == [0, 2]
+    for item in kfs:
+        raw = base64.b64decode(item["png_base64"])
+        assert raw.startswith(b"\x89PNG")

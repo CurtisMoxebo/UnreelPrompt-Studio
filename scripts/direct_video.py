@@ -17,6 +17,7 @@ The script:
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import mimetypes
 import re
@@ -163,6 +164,53 @@ def _prepare_payload(
     return payload
 
 
+def run_preview_keyframes(
+    spec_path: Path,
+    *,
+    api_url: str,
+    email: str | None,
+    output_dir: Path | None,
+) -> int:
+    api_url = api_url.rstrip("/")
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+
+    with httpx.Client(timeout=10.0) as client:
+        client.get(f"{api_url}/health").raise_for_status()
+
+    token, user_label = _resolve_user_token(api_url, email)
+    headers = {"Authorization": f"Bearer {token}"}
+    print(f"[director] Connected to {api_url} as {user_label}")
+
+    payload = _prepare_payload(spec, api_url=api_url, headers=headers, spec_dir=spec_path.parent)
+    print(f"[preview] Generating opening keyframes for {payload['title']!r} (Flux only, ~30-60s)...")
+
+    t0 = time.monotonic()
+    with httpx.Client(timeout=600.0, headers=headers) as client:
+        resp = client.post(f"{api_url}/generate/preview-keyframes", json=payload)
+        if resp.status_code >= 400:
+            print(f"[error] Preview rejected ({resp.status_code}): {resp.text}", file=sys.stderr)
+            return 1
+        data = resp.json()
+
+    slug = _slugify(payload["title"])
+    out_folder = (output_dir or (REPO_ROOT / "outputs" / slug)) / "keyframes"
+    out_folder.mkdir(parents=True, exist_ok=True)
+    total_gpu = 0.0
+    for item in data.get("keyframes", []):
+        png_path = out_folder / item["filename"]
+        png_path.write_bytes(base64.b64decode(item["png_base64"]))
+        gpu_s = float(item.get("gpu_seconds", 0.0))
+        total_gpu += gpu_s
+        print(f"  Saved clip {item['clip_index'] + 1} keyframe -> {png_path} (gpu={gpu_s:.1f}s)")
+
+    print(
+        f"\n[preview] Done in {time.monotonic() - t0:.1f}s "
+        f"(gpu={total_gpu:.1f}s, est_cost=${total_gpu * 0.000525:.4f} USD). "
+        f"Inspect images in {out_folder} before full render!"
+    )
+    return 0
+
+
 def run_director(
     spec_path: Path,
     *,
@@ -171,9 +219,37 @@ def run_director(
     output_dir: Path | None,
     keep_r2: bool,
     poll_interval: float,
+    use_previewed_keyframes: bool = False,
 ) -> int:
     api_url = api_url.rstrip("/")
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
+
+    # Optional: lock previously approved keyframes/clip_XX.png directly as Frame-0 image refs
+    if use_previewed_keyframes:
+        slug = _slugify(spec["title"])
+        kf_dir = (output_dir or (REPO_ROOT / "outputs" / slug)) / "keyframes"
+        resources = list(spec.get("resources") or [])
+        clips = [dict(c) for c in spec["clips"]]
+        attached = 0
+        for idx, clip in enumerate(clips):
+            kf_file = kf_dir / f"clip_{idx:02d}.png"
+            if kf_file.exists() and not (idx > 0 and clip.get("use_previous_frame")):
+                res_id = f"approved_kf_{idx:02d}"
+                resources.append(
+                    {
+                        "resource_id": res_id,
+                        "kind": "image",
+                        "label": f"Approved Keyframe Clip {idx + 1}",
+                        "local_path": str(kf_file.resolve()),
+                    }
+                )
+                clip["resource_ids"] = [res_id]
+                clip.pop("keyframe_prompt", None)
+                attached += 1
+        spec["resources"] = resources
+        spec["clips"] = clips
+        if attached:
+            print(f"[director] Locking {attached} pre-approved keyframe image(s) from {kf_dir}")
 
     # 1. Health check
     with httpx.Client(timeout=10.0) as client:
@@ -291,8 +367,25 @@ def main() -> int:
         action="store_true",
         help="Keep the temporary R2 object after local download instead of deleting it immediately",
     )
+    parser.add_argument(
+        "--preview-keyframes",
+        action="store_true",
+        help="Generate and save ONLY the opening Flux keyframes for visual QA before burning video GPU",
+    )
+    parser.add_argument(
+        "--use-previewed-keyframes",
+        action="store_true",
+        help="Upload and lock approved keyframes/clip_XX.png images directly as Frame 0 without re-rolling Flux",
+    )
     parser.add_argument("--poll-interval", type=float, default=3.0, help="Status polling interval in seconds")
     args = parser.parse_args()
+    if args.preview_keyframes:
+        return run_preview_keyframes(
+            args.spec,
+            api_url=args.api_url,
+            email=args.email,
+            output_dir=args.output_dir,
+        )
     return run_director(
         args.spec,
         api_url=args.api_url,
@@ -300,6 +393,7 @@ def main() -> int:
         output_dir=args.output_dir,
         keep_r2=args.keep_r2,
         poll_interval=args.poll_interval,
+        use_previewed_keyframes=args.use_previewed_keyframes,
     )
 
 

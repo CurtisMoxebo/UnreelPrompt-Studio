@@ -54,6 +54,18 @@ async def upload_resource(
     return {"object_key": object_key, "filename": file.filename or f"upload{ext}"}
 
 
+@router.post("/preview-keyframes", status_code=status.HTTP_200_OK)
+async def preview_keyframes(
+    payload: VideoGenerationRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Generate and return only the opening keyframes (Flux) for visual QA before video rendering."""
+    orchestrator = request.app.state.orchestrator
+    previews = await orchestrator.preview_keyframes(payload=payload, user_id=current_user.id)
+    return {"title": payload.title, "keyframes": previews}
+
+
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
 async def start_generation(
     payload: VideoGenerationRequest,

@@ -53,6 +53,7 @@ def create_app(
         )
         app.state.storage = storage_impl
         app.state.providers = providers_impl
+        app.state.orchestrator = orchestrator
         app.state.push_service = push_service
         app.state.queue_manager = queue_manager
         queue_manager.start()

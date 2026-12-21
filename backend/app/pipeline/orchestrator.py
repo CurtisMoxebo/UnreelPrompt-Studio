@@ -44,6 +44,103 @@ class VideoPipelineOrchestrator:
         self.stitcher = stitcher or FFmpegStitcher()
         self.gpu_cost_per_second = gpu_cost_per_second
 
+    async def preview_keyframes(
+        self,
+        *,
+        payload: VideoGenerationRequest,
+        user_id: str,
+    ) -> list[dict[str, object]]:
+        """Generate only reference assets and opening keyframes for fast visual QA (~$0.03)."""
+        import base64
+        import uuid
+
+        plan = build_video_plan(payload)
+        preview_id = f"preview-{uuid.uuid4().hex[:10]}"
+        base_seed = (
+            plan.seed
+            if plan.seed is not None
+            else (zlib.crc32(preview_id.encode("utf-8")) % 100000) + 1000
+        )
+        temp_keys: list[str] = []
+        asset_keys: dict[str, str] = dict(plan.preexisting_assets)
+        asset_kinds: dict[str, str] = dict(plan.preexisting_asset_kinds)
+        results: list[dict[str, object]] = []
+
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_root = Path(tmpdir)
+                for idx, asset in enumerate(plan.assets_to_generate):
+                    key = f"tmp/{preview_id}/assets/{asset.asset_id}.png"
+                    raw_prompt = f"{plan.style_guide}\n\n{asset.prompt}" if plan.style_guide else asset.prompt
+                    out_key = await self.providers.image.generate_image(
+                        prompt=apply_image_rules(raw_prompt, is_kontext=False),
+                        aspect_ratio=plan.aspect_ratio,
+                        output_key=key,
+                        seed=base_seed + idx,
+                    )
+                    asset_keys[asset.asset_id] = out_key
+                    asset_kinds[asset.asset_id] = "image"
+                    temp_keys.append(out_key)
+
+                for idx, clip in enumerate(plan.clips):
+                    if idx > 0 and clip.use_previous_frame:
+                        continue
+                    clip_refs = list(
+                        dict.fromkeys(
+                            asset_keys[aid]
+                            for aid in clip.asset_ids
+                            if aid in asset_keys and asset_kinds.get(aid, "image") == "image"
+                        )
+                    )
+                    wants_kontext = len(clip_refs) >= 2 or (len(clip_refs) == 1 and bool(clip.keyframe_prompt))
+                    wants_krea_still = len(clip_refs) == 0 and bool(clip.keyframe_prompt)
+                    if not (wants_kontext or wants_krea_still):
+                        continue
+
+                    kf_key = f"tmp/{preview_id}/keyframes/clip_{idx:02d}.png"
+                    if wants_kontext:
+                        raw_kf = (
+                            f"{plan.style_guide}\n\n{clip.keyframe_prompt}"
+                            if (plan.style_guide and clip.keyframe_prompt)
+                            else (clip.keyframe_prompt or clip.script[:900])
+                        )
+                        out_kf = await self.providers.image.compose_keyframe(
+                            prompt=apply_image_rules(raw_kf, is_kontext=True, allow_camera_look=clip.allow_camera_look),
+                            reference_image_keys=clip_refs[:4],
+                            aspect_ratio=plan.aspect_ratio,
+                            output_key=kf_key,
+                            seed=base_seed + 50 + idx,
+                        )
+                    else:
+                        raw_kf = (
+                            f"{plan.style_guide}\n\n{clip.keyframe_prompt}"
+                            if plan.style_guide
+                            else (clip.keyframe_prompt or "")
+                        )
+                        out_kf = await self.providers.image.generate_image(
+                            prompt=apply_image_rules(raw_kf, is_kontext=False, allow_camera_look=clip.allow_camera_look),
+                            aspect_ratio=plan.aspect_ratio,
+                            output_key=kf_key,
+                            seed=base_seed + 50 + idx,
+                        )
+
+                    gpu_sec = float(getattr(self.providers.image, "last_execution_seconds", 0.0))
+                    temp_keys.append(out_kf)
+                    local_png = self.storage.download_file(out_kf, tmp_root / f"clip_{idx:02d}.png")
+                    results.append(
+                        {
+                            "clip_index": idx,
+                            "filename": f"clip_{idx:02d}.png",
+                            "gpu_seconds": round(gpu_sec, 2),
+                            "png_base64": base64.b64encode(local_png.read_bytes()).decode("ascii"),
+                        }
+                    )
+        finally:
+            if temp_keys:
+                self.storage.delete_objects(temp_keys)
+
+        return results
+
     async def run_job(self, job: GenerationJob) -> None:
         started_at = time.monotonic()
         validated = VideoGenerationRequest.model_validate(job.payload)
