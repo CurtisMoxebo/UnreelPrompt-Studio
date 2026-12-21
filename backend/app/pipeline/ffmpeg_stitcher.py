@@ -136,7 +136,7 @@ class FFmpegStitcher:
         if self._has_ffmpeg():
             af = (
                 "silenceremove=start_periods=1:start_silence=0.02:start_threshold=-45dB"
-                ":stop_periods=-1:stop_duration=0.26:stop_threshold=-43dB:stop_silence=0.0,"
+                ":stop_periods=-1:stop_duration=0.28:stop_threshold=-38dB:stop_silence=0.0,"
                 "areverse,"
                 "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-45dB,"
                 "areverse"

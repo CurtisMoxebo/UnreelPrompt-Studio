@@ -299,14 +299,25 @@ def _group_tokens_into_cards(
         return []
     pauses = pause_after_indices or set()
 
-    # First partition into natural sentences/pause groups
+    # First partition into natural sentences (plus significant mid-sentence pauses that don't isolate 1 short word)
     groups: list[list[int]] = []
     cur_grp: list[int] = []
     for idx, tok in enumerate(tokens):
         cur_grp.append(idx)
-        if _is_sentence_end(tok) or idx in pauses:
+        if _is_sentence_end(tok):
             groups.append(cur_grp)
             cur_grp = []
+        elif idx in pauses:
+            # Find end of current sentence to check if the whole sentence already fits on 1 crisp card (<= 18 chars)
+            sent_end = idx + 1
+            while sent_end < len(tokens) and not _is_sentence_end(tokens[sent_end]):
+                sent_end += 1
+            whole_sent = " ".join(tokens[i] for i in cur_grp + list(range(idx + 1, min(len(tokens), sent_end + 1))))
+            remaining_words = min(len(tokens), sent_end + 1) - (idx + 1)
+            # Do NOT split short sentences (e.g. "Dad, seriously?") or create 1-word blink cards on micro-pauses!
+            if len(whole_sent) > 18 and len(cur_grp) >= 2 and remaining_words >= 2:
+                groups.append(cur_grp)
+                cur_grp = []
     if cur_grp:
         groups.append(cur_grp)
 
@@ -507,20 +518,24 @@ def build_caption_segments(clips: Sequence[ClipCaptionInput]) -> list[CaptionSeg
             tokens, whisper_words, clip_duration=clip.clip_duration_seconds
         )
         if timed_tokens:
-            # Break cards cleanly at real acoustic pauses (> 0.28s) as well as sentence punctuation
+            # Break cards only at substantial acoustic pauses (>= 0.45s) so short pauses don't cause 1-word blinks
             pause_indices = {
                 idx
                 for idx in range(len(timed_tokens) - 1)
-                if (timed_tokens[idx + 1].start - timed_tokens[idx].end) >= 0.28
+                if (timed_tokens[idx + 1].start - timed_tokens[idx].end) >= 0.45
             }
             card_indices = _group_tokens_into_cards(tokens, pause_after_indices=pause_indices)
+            min_readable_sec = 0.38
             for k, idxs in enumerate(card_indices):
                 raw_text = " ".join(tokens[i] for i in idxs).strip()
                 after_term = k == 0 or _is_sentence_end(tokens[card_indices[k - 1][-1]])
                 card_text = _capitalize_card(raw_text, after_terminal_punct=after_term)
 
                 seg_start = clip.clip_start_seconds + timed_tokens[idxs[0]].start
-                raw_end = clip.clip_start_seconds + timed_tokens[idxs[-1]].end + 0.06
+                raw_end = max(
+                    seg_start + min_readable_sec,
+                    clip.clip_start_seconds + timed_tokens[idxs[-1]].end + 0.08,
+                )
                 if k + 1 < len(card_indices):
                     next_start = clip.clip_start_seconds + timed_tokens[card_indices[k + 1][0]].start
                     # Close tiny visual flicker gaps (< 0.18s) seamlessly without overlapping the next card

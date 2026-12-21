@@ -18,9 +18,9 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 DIRECTOR_RULEBOOK = """MANDATORY GENERAL PRODUCTION RULEBOOK (apply to EVERY video, any genre):
 1. CAMERA, GEOMETRY & IDENTITY:
-   - Specify unambiguous spatial framing. For side-by-side seated scenes, frame straight in front looking squarely back on one horizontal plane and avoid environmental shorthand traps (e.g., never put "windows behind them" in a front-facing seat shot—describe what is directly behind their backs).
-   - Explicitly anchor skin tone, age, and key physical features so wardrobe/role priors never override intended casting.
-   - Visually show the stakes/trigger in frame. When a speaking character calls out to a crowd or room, NEVER place the camera directly in front of them (video models rotate callers straight toward the lens); place the camera behind or strictly 90° beside them so addressing the crowd faces away from or across the camera.
+   - Specify unambiguous asymmetric spatial framing. For side-by-side seated scenes in multi-aisle vehicles/rooms (planes, trains, buses), offset the camera to their side row so the aisle recedes down ONE edge and the wall stays on the OPPOSITE edge—never centering the aisle symmetry behind the shared armrest between them.
+   - Avoid shorthand traps (no "windows behind backs", no front-chest scarves/collars on rear-angle stills). Explicitly anchor skin tone, age, and physical features so wardrobe priors never override intended casting.
+   - Visually show the stakes/trigger in frame. When an audio-locked speaking character calls out to a crowd or room, NEVER place the camera directly in front OR 100% behind them (LTX rotates back-turned speakers 180° toward the lens); frame them in a pure 90° side-profile facing across the frame toward the crowd, and lock serious/alarmed expressions (never smiling) in crisis scenes.
 2. STRICT NEVER-FACE-CAMERA & EYE-LINE DISCIPLINE:
    - Characters MUST NEVER face directly toward or make eye contact with the camera lens in any shot (opening stills, dialogue, or silent reactions), unless the user explicitly asks for a direct-to-camera vlog/monologue (allow_camera_look=true).
    - Keep all dialogue and reaction eye-lines strictly inside the scene (looking at each other, down/away, or at in-scene objects)—keep the speaker's head consistently angled toward their partner on every syllable with zero forward head-rolls or exaggerated O-mouths toward the lens.
@@ -89,8 +89,9 @@ def apply_image_rules(
 # 3. TTS Voice Grounding & Pacing Guardrails (Qwen3-TTS VoiceDesign)
 # ---------------------------------------------------------------------------
 _FEMALE_RE = re.compile(r"\b(female|woman|lady|attendant|mother|mom|girlfriend|wife|sister|she|her)\b", re.I)
-_HIGH_ENERGY_RE = re.compile(r"\b(urgent|alarmed|panick\w*|scream\w*|shout\w*|yell\w*|loud|calling)\b", re.I)
-_PITCH_ANCHOR_RE = re.compile(r"\b(alto|mezzo|contralto|baritone|tenor|bass|low[- ]pitch|warm medium)\b", re.I)
+_HIGH_ENERGY_RE = re.compile(r"\b(urgent|alarmed|panick\w*|scream\w*|shout\w*|yell\w*|loud|calling|emergency|desperat\w*|fear)\b", re.I)
+_PITCH_ANCHOR_RE = re.compile(r"\b(alto|mezzo|contralto|baritone|tenor|bass|low[- ]pitch|deep[- ]chested|warm medium)\b", re.I)
+_BREATHLESS_RE = re.compile(r"\bbreathless\b,?\s*", re.I)
 _SLOW_INTENT_RE = re.compile(r"\b(slow|whisper|sleepy|solemn|meditative|cinematic trailer|narrator)\b", re.I)
 _PACE_ANCHOR_RE = re.compile(r"\b(brisk|fast|snappy|quick|conversational pace|natural pace)\b", re.I)
 
@@ -101,10 +102,15 @@ def apply_tts_rules(voice_description: str, voice_instruct: str) -> str:
     combined = ". ".join(parts)
     lower = combined.lower()
 
+    # Strip "breathless" on adult female urgent voices (reliably pushes VoiceDesign young/bright)
+    if _FEMALE_RE.search(lower) and _BREATHLESS_RE.search(combined):
+        combined = _BREATHLESS_RE.sub("", combined).strip(" ,.")
+        lower = combined.lower()
+
     additions: list[str] = []
     if _FEMALE_RE.search(lower) and _HIGH_ENERGY_RE.search(lower) and not _PITCH_ANCHOR_RE.search(lower):
         additions.append(
-            "Grounded mature adult female mezzo-soprano voice with realistic chest resonance, never shrill, squeaky, or childlike"
+            "Grounded mature adult female deep-chested alto/mezzo-soprano voice with realistic chest resonance, never shrill, squeaky, or childlike"
         )
     elif not combined:
         additions.append("Clear, grounded natural adult human voice")
@@ -161,6 +167,13 @@ VIDEO_SILENT_RULE = (
     "while conveying emotion through eyes, blinking, and subtle posture shifts."
 )
 
+VIDEO_CRISIS_EMOTION_RULE = (
+    "Genuine crisis urgency: every involved character maintains a serious, worried, alarmed expression "
+    "throughout the entire shot—never smiling, grinning, or looking calm."
+)
+
+_CRISIS_SCENE_RE = re.compile(r"\b(medical\s+emergency|emergency\s+row|panick\w*|clutching\s+his\s+chest|in\s+pain|crisis|danger)\b", re.I)
+
 LTX_NEGATIVE_PROMPT = (
     "blurry, out of focus, distorted face, deformed hands, extra fingers, blurry waving hands, "
     "sealed closed mouth while speaking, broken lip sync, morphing clothes, changing shirt collar, "
@@ -215,6 +228,9 @@ def apply_video_rules(
     else:
         if "no character speaks" not in lower:
             rules.append(VIDEO_SILENT_RULE)
+
+    if _CRISIS_SCENE_RE.search(lower) and "never smiling" not in lower:
+        rules.append(VIDEO_CRISIS_EMOTION_RULE)
 
     if "below chest level" not in lower:
         rules.append(VIDEO_HAND_STABILITY_RULE)

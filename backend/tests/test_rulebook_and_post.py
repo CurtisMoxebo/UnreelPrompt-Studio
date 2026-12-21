@@ -43,8 +43,9 @@ def test_rulebook_contains_core_guardrails() -> None:
 def test_tts_rules_ground_urgent_female_voice_and_brisk_pace() -> None:
     out = apply_tts_rules(
         "30-year-old female airline flight attendant voice",
-        "Urgent, alarmed, loud clear projection calling down a crowded aisle",
+        "Breathless, urgent, alarmed, loud clear projection calling down a crowded aisle",
     )
+    assert "breathless" not in out.lower()
     assert "mezzo-soprano" in out.lower()
     assert "never shrill" in out.lower()
     assert "conversational pace" in out.lower()
@@ -76,6 +77,9 @@ def test_image_and_video_rules_enforce_eyelines_and_living_acting() -> None:
     assert "below chest level" in vid_dialogue.lower()
     assert resolve_previous_frame_strength(speaker_switched=True) == 0.78
     assert resolve_previous_frame_strength(speaker_switched=False) == 0.92
+
+    vid_crisis = apply_video_rules("Flight attendant calls out during a medical emergency", has_dialogue=True)
+    assert "never smiling" in vid_crisis.lower()
 
     vid_silent_in_world = apply_video_rules("Son drops his head in defeat", has_dialogue=False, allow_camera_look=False)
     assert "no character speaks" in vid_silent_in_world.lower()
@@ -195,6 +199,12 @@ def test_captions_chunking_and_ass_generation(tmp_path: Path) -> None:
     assert [w.text for w in projected] == ["Go", "save", "him", "as", "a", "P.D.F."]
     assert abs(projected[-1].start - 1.56) < 0.01
     assert abs(projected[-1].end - 2.20) < 0.01
+
+    # Short sentence ("Dad, seriously?") must NEVER split into a 1-word blink card on a brief pause
+    from app.pipeline.captions import _group_tokens_into_cards
+
+    grouped = _group_tokens_into_cards(["Dad,", "seriously?", "This", "is", "NOT", "the", "time!"], pause_after_indices={0})
+    assert grouped[0] == [0, 1]  # "Dad, seriously?" stays unified!
 
     # Verify acoustic speech-island alignment skips mid-sentence silence cleanly
     import math
