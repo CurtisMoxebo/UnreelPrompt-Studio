@@ -93,6 +93,21 @@ def test_image_and_video_rules_enforce_eyelines_and_living_acting() -> None:
     assert "single designated reacting character" in vid_silent_cam.lower()
     assert "no character ever faces directly toward the camera" not in vid_silent_cam.lower()
 
+    # Anime visual style + offscreen narration must NOT inject 35mm live-action or lip-sync rules
+    anime_img = apply_image_rules("Boy sleeping in moonlit anime bedroom", visual_style="anime")
+    assert "2d japanese anime" in anime_img.lower()
+    assert "35mm live-action" not in anime_img.lower()
+
+    anime_vid = apply_video_rules(
+        "Boy glows with electric cyan energy in bed",
+        has_dialogue=True,
+        visual_style="anime",
+        offscreen_narration=True,
+    )
+    assert "theatrical 2d japanese anime animation" in anime_vid.lower()
+    assert "voice-over narration scene" in anime_vid.lower()
+    assert "in tight sync with every syllable" not in anime_vid.lower()
+
 
 def test_validate_plan_rules_flags_mixed_dialogue_camera_stare() -> None:
     plan = VideoPlan(
@@ -292,3 +307,17 @@ def test_stitch_filter_with_soundscape_room_glue_and_captions(tmp_path: Path) ->
     assert "[a_voice][a_bed]amix=inputs=2:duration=first:normalize=0" in fg
     assert "atrim=0:14.000000" in fg
     assert "aresample=48000[aout]" in fg
+
+    # Offscreen narration overrides + background music bed
+    fg_narr = stitcher._build_locked_concat_filter(
+        [4.0, 5.0],
+        has_soundscape=True,
+        room_reverb_mode="none",
+        total_duration=9.0,
+        audio_input_indices=[2, 3],
+        extra_bed_input_indices=[4],
+    )
+    assert "[2:a]aresample=48000" in fg_narr
+    assert "[3:a]aresample=48000" in fg_narr
+    assert "[4:a]aresample=48000" in fg_narr
+    assert "[a_voice][a_bed]amix=inputs=2:duration=first:normalize=0" in fg_narr

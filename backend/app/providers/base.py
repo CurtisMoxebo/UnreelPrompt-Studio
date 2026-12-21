@@ -52,6 +52,7 @@ class ClipSpec:
     tail_seconds: float = 0.35
     allow_camera_look: bool = False
     mic_distance: str = "close"
+    offscreen_narration: bool = False
 
 
 class ImageProvider(ABC):

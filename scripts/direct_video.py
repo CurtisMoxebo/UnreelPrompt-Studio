@@ -144,14 +144,35 @@ def _prepare_payload(
                 v_item["ref_audio_key"] = resp.json()["object_key"]
             prepared_voice_cast[vid] = v_item
 
+        bg_audio_key = spec.get("background_audio_key")
+        bg_local_raw = spec.get("background_audio_local_path")
+        if bg_local_raw and not bg_audio_key:
+            bg_path = Path(bg_local_raw)
+            if not bg_path.is_absolute():
+                bg_path = (spec_dir / bg_path).resolve()
+            if not bg_path.exists():
+                raise FileNotFoundError(f"Local background audio file not found: {bg_path}")
+            mime = mimetypes.guess_type(bg_path.name)[0] or "audio/wav"
+            print(f"[upload] Uploading background audio {bg_path.name} ({mime})...")
+            with bg_path.open("rb") as fh:
+                resp = client.post(
+                    f"{api_url}/generate/uploads",
+                    files={"file": (bg_path.name, fh, mime)},
+                )
+            resp.raise_for_status()
+            bg_audio_key = resp.json()["object_key"]
+
     payload: dict[str, Any] = {
         "title": spec["title"],
         "aspect_ratio": spec.get("aspect_ratio", "9:16"),
+        "visual_style": spec.get("visual_style", "live_action"),
         "style_guide": spec.get("style_guide", ""),
         "audio_guide": spec.get("audio_guide", ""),
         "voice_cast": prepared_voice_cast,
         "ambient_sound": spec.get("ambient_sound", "room_tone"),
         "ambient_volume_db": float(spec.get("ambient_volume_db", -40.5)),
+        "background_audio_start_seconds": float(spec.get("background_audio_start_seconds", 0.0)),
+        "background_audio_volume_db": float(spec.get("background_audio_volume_db", -8.0)),
         "room_reverb": spec.get("room_reverb", "auto"),
         "sfx_cues": spec.get("sfx_cues", []),
         "captions": bool(spec.get("captions", True)),
@@ -159,6 +180,8 @@ def _prepare_payload(
         "clips": spec["clips"],
         "phone_model": spec.get("phone_model", "Director Studio CLI"),
     }
+    if bg_audio_key:
+        payload["background_audio_key"] = bg_audio_key
     if spec.get("seed") is not None:
         payload["seed"] = int(spec["seed"])
     return payload

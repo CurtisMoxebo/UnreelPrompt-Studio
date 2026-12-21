@@ -224,6 +224,61 @@ class FFmpegStitcher:
         shutil.copyfile(input_wav, output_wav)
         return output_wav
 
+    def prepare_background_audio(
+        self,
+        input_audio: Path,
+        output_wav: Path,
+        *,
+        start_seconds: float,
+        target_duration_seconds: float,
+        volume_db: float = -8.0,
+    ) -> Path | None:
+        """Seek, loop if needed, level-adjust, and fade a custom background music track to exact length."""
+        output_wav.parent.mkdir(parents=True, exist_ok=True)
+        if not self._has_ffmpeg() or not input_audio.exists():
+            return None
+        fade_out_st = max(0.0, target_duration_seconds - 0.55)
+        af = (
+            f"aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+            f"atrim=0:{target_duration_seconds:.6f},asetpts=PTS-STARTPTS,"
+            f"volume={volume_db:.2f}dB,"
+            f"afade=t=in:st=0:d=0.15,afade=t=out:st={fade_out_st:.6f}:d=0.55"
+        )
+        cmd = [
+            self.ffmpeg_bin,
+            "-y",
+            "-stream_loop",
+            "-1",
+            "-ss",
+            f"{max(0.0, start_seconds):.3f}",
+            "-i",
+            str(input_audio.resolve()),
+            "-t",
+            f"{target_duration_seconds + 0.25:.6f}",
+            "-vn",
+            "-af",
+            af,
+            "-c:a",
+            "pcm_s16le",
+            str(output_wav),
+        ]
+        result = subprocess.run(cmd, capture_output=True)
+        if result.returncode == 0 and output_wav.exists() and output_wav.stat().st_size > 44:
+            logger.info(
+                "Prepared background audio %s (start=%.2fs, dur=%.2fs, vol=%.1fdB)",
+                input_audio.name,
+                start_seconds,
+                target_duration_seconds,
+                volume_db,
+            )
+            return output_wav
+        logger.warning(
+            "Background audio preparation failed (rc=%s): %s",
+            result.returncode,
+            result.stderr.decode("utf-8", errors="ignore")[-300:],
+        )
+        return None
+
     def _build_locked_concat_filter(
         self,
         durations: list[float | None],
@@ -232,8 +287,10 @@ class FFmpegStitcher:
         room_reverb_mode: str = "none",
         subtitle_ass_path: Path | None = None,
         total_duration: float | None = None,
+        audio_input_indices: list[int] | None = None,
+        extra_bed_input_indices: list[int] | None = None,
     ) -> str:
-        """Build an A/V-locked FFmpeg filter_complex with optional soundscape, room glue, and captions.
+        """Build an A/V-locked FFmpeg filter_complex with optional overrides, music/soundscapes, and captions.
 
         Each clip's audio is resampled to 48 kHz stereo and padded/trimmed to match its exact
         video duration before interleaved `concat=n=N:v=1:a=1`, with non-overlapping 10ms
@@ -245,8 +302,9 @@ class FFmpegStitcher:
 
         for i, dur in enumerate(durations):
             parts.append(f"[{i}:v]setpts=PTS-STARTPTS[v{i}]")
+            a_in = audio_input_indices[i] if (audio_input_indices and i < len(audio_input_indices)) else i
             audio_chain = [
-                f"[{i}:a]aresample=48000",
+                f"[{a_in}:a]aresample=48000",
                 "aformat=sample_fmts=fltp:channel_layouts=stereo",
             ]
             if dur is not None and dur > 0.05:
@@ -281,13 +339,17 @@ class FFmpegStitcher:
         else:
             parts.append(f"{v_src}{crop_expr}[vout]")
 
+        bed_indices = list(extra_bed_input_indices or [])
+        if has_soundscape and not bed_indices:
+            bed_indices = [count]
+
         reverb_filter = build_room_glue_filter(room_reverb_mode)
-        if not has_soundscape and not reverb_filter:
+        if not bed_indices and not reverb_filter:
             # Normalize loudness, then resample explicitly back to 48 kHz (loudnorm defaults to 96/192 kHz)
             parts.append(f"{a_src}loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[aout]")
             return ";".join(parts)
 
-        # Normalize dialogue before optional room glue and ambient bed mixing
+        # Normalize dialogue/narration before optional room glue and music/ambient mixing
         parts.append(
             f"{a_src}loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a_norm]"
         )
@@ -303,12 +365,16 @@ class FFmpegStitcher:
             fade_st = max(0.0, total_duration - 0.14)
             trim_tail = f",atrim=0:{total_duration:.6f},afade=t=out:st={fade_st:.6f}:d=0.14"
 
-        if has_soundscape:
+        if bed_indices:
+            mix_labels = ["[a_voice]"]
+            for b_i, inp_idx in enumerate(bed_indices):
+                lbl = "a_bed" if len(bed_indices) == 1 else f"a_bed{b_i}"
+                parts.append(
+                    f"[{inp_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[{lbl}]"
+                )
+                mix_labels.append(f"[{lbl}]")
             parts.append(
-                f"[{count}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a_bed]"
-            )
-            parts.append(
-                f"[a_voice][a_bed]amix=inputs=2:duration=first:normalize=0{trim_tail},"
+                f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:normalize=0{trim_tail},"
                 "alimiter=limit=0.95:attack=5:release=50,aresample=48000[aout]"
             )
         else:
@@ -324,6 +390,8 @@ class FFmpegStitcher:
         output_path: Path,
         *,
         soundscape_wav: Path | None = None,
+        background_audio_wav: Path | None = None,
+        clip_audio_overrides: dict[int, Path] | None = None,
         room_reverb_mode: str = "none",
         subtitle_ass_path: Path | None = None,
     ) -> Path:
@@ -332,27 +400,50 @@ class FFmpegStitcher:
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
         has_soundscape = soundscape_wav is not None and soundscape_wav.exists()
+        has_bg_music = background_audio_wav is not None and background_audio_wav.exists()
         has_subs = subtitle_ass_path is not None and subtitle_ass_path.exists()
+        overrides = clip_audio_overrides or {}
 
         if self._has_ffmpeg():
             durations = [self._probe_video_duration(p) for p in clip_paths]
             known_durs = [d for d in durations if d is not None]
             total_dur = sum(known_durs) if len(known_durs) == len(durations) else None
 
-            filter_graph = self._build_locked_concat_filter(
-                durations,
-                has_soundscape=has_soundscape,
-                room_reverb_mode=room_reverb_mode,
-                subtitle_ass_path=subtitle_ass_path if has_subs else None,
-                total_duration=total_dur,
-            )
-
-            # Primary A/V-locked stitch: CRF 18 H.264 + 48 kHz 192k AAC + soundscape + captions
             cmd_polished = [self.ffmpeg_bin, "-y"]
             for p in clip_paths:
                 cmd_polished.extend(["-i", str(p.resolve())])
+
+            next_inp = len(clip_paths)
+            audio_input_indices: list[int] = []
+            for idx in range(len(clip_paths)):
+                ov = overrides.get(idx)
+                if ov is not None and ov.exists():
+                    cmd_polished.extend(["-i", str(ov.resolve())])
+                    audio_input_indices.append(next_inp)
+                    next_inp += 1
+                else:
+                    audio_input_indices.append(idx)
+
+            bed_indices: list[int] = []
             if has_soundscape and soundscape_wav is not None:
                 cmd_polished.extend(["-i", str(soundscape_wav.resolve())])
+                bed_indices.append(next_inp)
+                next_inp += 1
+            if has_bg_music and background_audio_wav is not None:
+                cmd_polished.extend(["-i", str(background_audio_wav.resolve())])
+                bed_indices.append(next_inp)
+                next_inp += 1
+
+            filter_graph = self._build_locked_concat_filter(
+                durations,
+                has_soundscape=bool(bed_indices),
+                room_reverb_mode=room_reverb_mode,
+                subtitle_ass_path=subtitle_ass_path if has_subs else None,
+                total_duration=total_dur,
+                audio_input_indices=audio_input_indices,
+                extra_bed_input_indices=bed_indices,
+            )
+
             cmd_polished.extend(
                 [
                     "-filter_complex",
@@ -385,9 +476,10 @@ class FFmpegStitcher:
             result = subprocess.run(cmd_polished, capture_output=True)
             if result.returncode == 0 and output_path.exists() and output_path.stat().st_size > 0:
                 logger.info(
-                    "FFmpeg stitched %d clip(s) (CRF 18, 48kHz AAC, soundscape=%s, reverb=%s, captions=%s) -> %s",
+                    "FFmpeg stitched %d clip(s) (CRF 18, 48kHz AAC, soundscape=%s, bg_music=%s, reverb=%s, captions=%s) -> %s",
                     len(clip_paths),
                     has_soundscape,
+                    has_bg_music,
                     room_reverb_mode,
                     has_subs,
                     output_path.name,

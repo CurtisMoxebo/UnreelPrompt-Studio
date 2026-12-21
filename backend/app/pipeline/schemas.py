@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, model_validator
 from app.providers.base import AssetSpec, ClipSpec, SfxCueSpec, VoiceProfile
 
 AspectRatio = Literal["9:16", "16:9"]
+VisualStyle = Literal["live_action", "anime", "stylized"]
 
 
 class MediaResource(BaseModel):
@@ -56,17 +57,22 @@ class ClipInput(BaseModel):
     tail_seconds: float = Field(default=0.35, ge=0.0, le=4.0)
     allow_camera_look: bool = False
     mic_distance: Literal["close", "mid", "far"] = "close"
+    offscreen_narration: bool = False
 
 
 class VideoGenerationRequest(BaseModel):
     title: str = Field(default="Untitled Video", min_length=1, max_length=255)
     aspect_ratio: AspectRatio = "9:16"
+    visual_style: VisualStyle = "live_action"
     style_guide: str = Field(default="", max_length=3000)
     audio_guide: str = Field(default="", max_length=3000)
     seed: int | None = Field(default=None, ge=0, le=2147483647)
     voice_cast: dict[str, VoiceSpec] = Field(default_factory=dict)
     ambient_sound: str = Field(default="room_tone", max_length=64)
     ambient_volume_db: float = Field(default=-40.5, ge=-60.0, le=-15.0)
+    background_audio_key: str | None = Field(default=None, max_length=512)
+    background_audio_start_seconds: float = Field(default=0.0, ge=0.0, le=3600.0)
+    background_audio_volume_db: float = Field(default=-8.0, ge=-40.0, le=6.0)
     room_reverb: Literal["auto", "cabin", "room", "outdoor", "none"] = "auto"
     sfx_cues: list[SfxCueInput] = Field(default_factory=list)
     captions: bool = True
@@ -79,6 +85,7 @@ class VideoGenerationRequest(BaseModel):
 class VideoPlan:
     title: str
     aspect_ratio: str
+    visual_style: str = "live_action"
     style_guide: str = ""
     audio_guide: str = ""
     seed: int | None = None
@@ -89,6 +96,9 @@ class VideoPlan:
     clips: list[ClipSpec] = field(default_factory=list)
     ambient_sound: str = "room_tone"
     ambient_volume_db: float = -40.5
+    background_audio_key: str | None = None
+    background_audio_start_seconds: float = 0.0
+    background_audio_volume_db: float = -8.0
     room_reverb: str = "auto"
     sfx_cues: list[SfxCueSpec] = field(default_factory=list)
     captions: bool = True
@@ -150,6 +160,7 @@ def build_video_plan(payload: VideoGenerationRequest) -> VideoPlan:
             tail_seconds=clip.tail_seconds,
             allow_camera_look=clip.allow_camera_look,
             mic_distance=clip.mic_distance,
+            offscreen_narration=clip.offscreen_narration,
         )
         for idx, clip in enumerate(payload.clips)
     ]
@@ -157,6 +168,7 @@ def build_video_plan(payload: VideoGenerationRequest) -> VideoPlan:
     return VideoPlan(
         title=payload.title,
         aspect_ratio=payload.aspect_ratio,
+        visual_style=payload.visual_style,
         style_guide=payload.style_guide.strip(),
         audio_guide=payload.audio_guide.strip(),
         seed=payload.seed,
@@ -167,6 +179,9 @@ def build_video_plan(payload: VideoGenerationRequest) -> VideoPlan:
         clips=clips,
         ambient_sound=payload.ambient_sound.strip().lower(),
         ambient_volume_db=payload.ambient_volume_db,
+        background_audio_key=payload.background_audio_key,
+        background_audio_start_seconds=payload.background_audio_start_seconds,
+        background_audio_volume_db=payload.background_audio_volume_db,
         room_reverb=payload.room_reverb,
         sfx_cues=sfx_cues,
         captions=payload.captions,

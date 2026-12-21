@@ -53,6 +53,17 @@ IMAGE_KONTEXT_GUARDRAIL = (
     "relaxed natural hands, zero collage seams or divider walls."
 )
 
+IMAGE_ANIME_GUARDRAIL = (
+    "High-budget theatrical 2D Japanese anime film still, crisp clean cel-shaded ink linework, "
+    "consistent expressive anime character proportions and vibrant cinematic anime lighting, "
+    "physically coherent background architecture, zero photorealistic skin pores, zero 3D CGI plastic, zero text or watermark."
+)
+
+IMAGE_ANIME_KONTEXT_GUARDRAIL = (
+    "Single seamless theatrical 2D Japanese anime film still preserving exact anime character faces, hairstyles, "
+    "and outfits inside one unified richly illustrated anime environment with matched cel-shaded lighting, zero collage seams."
+)
+
 IMAGE_EYELINE_GUARDRAIL = (
     "Candid third-person cinema still with natural angled head positions and strict in-scene eye-lines; "
     "NO character faces directly at the camera or makes eye contact with the lens."
@@ -64,18 +75,28 @@ def apply_image_rules(
     *,
     is_kontext: bool = False,
     allow_camera_look: bool = False,
+    visual_style: str = "live_action",
 ) -> str:
-    """Append concise, deduplicated photorealism, identity, and geometry guardrails for Flux models."""
+    """Append concise, style-aware geometry, identity, and eye-line guardrails for Flux models."""
     base = prompt.strip()
     lower = base.lower()
+    style = (visual_style or "live_action").strip().lower()
     additions: list[str] = []
 
-    if is_kontext:
-        if "unified space" not in lower and "zero collage seams" not in lower:
-            additions.append(IMAGE_KONTEXT_GUARDRAIL)
+    if style == "anime":
+        if is_kontext:
+            if "zero collage seams" not in lower:
+                additions.append(IMAGE_ANIME_KONTEXT_GUARDRAIL)
+        else:
+            if "crisp clean cel-shaded" not in lower:
+                additions.append(IMAGE_ANIME_GUARDRAIL)
     else:
-        if "physically accurate room" not in lower and "physically coherent room geometry" not in lower:
-            additions.append(IMAGE_POSITIVE_GUARDRAIL)
+        if is_kontext:
+            if "unified space" not in lower and "zero collage seams" not in lower:
+                additions.append(IMAGE_KONTEXT_GUARDRAIL)
+        else:
+            if "physically accurate room" not in lower and "physically coherent room geometry" not in lower:
+                additions.append(IMAGE_POSITIVE_GUARDRAIL)
 
     if not allow_camera_look and "no character faces directly at the camera" not in lower:
         additions.append(IMAGE_EYELINE_GUARDRAIL)
@@ -195,14 +216,27 @@ def resolve_previous_frame_strength(*, speaker_switched: bool) -> float:
     return PREV_FRAME_STRENGTH_SPEAKER_SWITCH if speaker_switched else PREV_FRAME_STRENGTH_DEFAULT
 
 
+VIDEO_ANIME_STYLE_RULE = (
+    "Fluid 24fps high-budget theatrical 2D Japanese anime animation with crisp consistent cel-shaded lineart, "
+    "stable character design and outfit from frame 1, expressive dynamic anime motion, zero 3D CGI or live-action drift."
+)
+
+VIDEO_OFFSCREEN_NARRATION_RULE = (
+    "Voice-over narration scene: on-screen characters do NOT speak or lip-sync to the narrator—every visible character "
+    "acts purely visually through expressive body language, eyes, and facial reactions matching the story."
+)
+
+
 def apply_video_rules(
     prompt: str,
     *,
     has_dialogue: bool = True,
     allow_camera_look: bool = False,
     speaker_switched: bool = False,
+    visual_style: str = "live_action",
+    offscreen_narration: bool = False,
 ) -> str:
-    """Append positive acting, lip-sync, anti-mannequin, wardrobe, and eye-line rules for LTX-2.5.
+    """Append positive acting, lip-sync, style, wardrobe, and eye-line rules for LTX-2.5.
 
     Note: Distilled LTX-2.5 runs at CFG=1.0 where negative prompts have zero mathematical weight,
     so clear positive behavioral rules are essential to prevent closed-mouth speakers, mannequins,
@@ -210,7 +244,11 @@ def apply_video_rules(
     """
     base = prompt.strip()
     lower = base.lower()
+    style = (visual_style or "live_action").strip().lower()
     rules: list[str] = []
+
+    if style == "anime" and "theatrical 2d japanese anime animation" not in lower:
+        rules.append(VIDEO_ANIME_STYLE_RULE)
 
     if "remains subtly alive" not in lower:
         rules.append(VIDEO_LIVING_ACTING_RULE)
@@ -222,7 +260,10 @@ def apply_video_rules(
         if "never faces directly toward the camera" not in lower:
             rules.append(VIDEO_EYELINE_LOCK_RULE)
 
-    if has_dialogue:
+    if offscreen_narration:
+        if "voice-over narration scene" not in lower:
+            rules.append(VIDEO_OFFSCREEN_NARRATION_RULE)
+    elif has_dialogue:
         if speaker_switched and "never keeping their mouth sealed shut" not in lower:
             rules.append(VIDEO_SPEAKER_SWITCH_UNLOCK_RULE)
         if "in tight sync with every syllable" not in lower:
@@ -234,7 +275,7 @@ def apply_video_rules(
     if _CRISIS_SCENE_RE.search(lower) and "never smiling" not in lower:
         rules.append(VIDEO_CRISIS_EMOTION_RULE)
 
-    if "below chest level" not in lower:
+    if style != "anime" and "below chest level" not in lower:
         rules.append(VIDEO_HAND_STABILITY_RULE)
 
     if not rules:

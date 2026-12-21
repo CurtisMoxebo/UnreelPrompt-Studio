@@ -36,7 +36,10 @@ This is a **living, general-purpose production rulebook** applied automatically 
 2. **Cap Consecutive `use_previous_frame` Chains:** Never chain more than **3 consecutive `use_previous_frame=true` clips** (4 generations in a row) without a fresh angle cut or locked reference still—longer chains accumulate gradual wardrobe and identity morphing (e.g., button-up cardigans morphing into pullovers, hoodies morphing into polos).
 3. **Continuous Living Acting & Restrained Deadpan Holds (Anti-Mannequin Rule):** Every visible non-speaking character—including blurred background extras—must stay subtly alive throughout the shot (natural blinking, breathing, tiny glances, brow/eye reactions) with lips closed. On dry/deadpan silent punchline holds, keep the speaker's face restrained (subtle closed-mouth micro-smirk rather than breaking into a big open-mouth self-laugh).
 4. **Calm Hands Below Chest Level:** Fast hand gestures near faces or chests frequently smear or spawn deformed fingers in video diffusion. Keep hands resting naturally below chest level (on laps, armrests, tables, or out of frame) unless a slow, grounded prop interaction is essential.
-5. **Freeze Audio on Silent Beats:** Whenever a video uses Audio-First TTS, supply a clean silent WAV (`audio_key`) for any silent reaction clip so LTX-2.5 knows nobody is speaking (zero phantom lip movement, zero stray noise).
+5. **Freeze Audio on Silent Beats & Off-Screen Narration (`offscreen_narration: true`):**
+   - Whenever a video uses Audio-First TTS, supply a clean silent WAV (`audio_key`) for any silent reaction clip so LTX-2.5 knows nobody is speaking (zero phantom lip movement, zero stray noise).
+   - For narrated voice-over videos (e.g., *"In This Town..."* stories, anime storytelling, documentaries), set `offscreen_narration: true` on narrated clips: LTX-2.5 receives a frozen silent WAV so on-screen characters NEVER lip-sync to the narrator, while FFmpeg muxes the exact Qwen3-TTS cloned narrator track + custom `background_audio` track cleanly in post.
+6. **Style-Aware Guardrails (`visual_style: "live_action" | "anime" | "stylized"`):** Never inject live-action 35mm photorealism or skin-pore rules into anime/stylized prompts; select `visual_style: "anime"` so Flux and LTX-2.5 reinforce crisp theatrical 2D Japanese cel-shaded anime lineart and lighting.
 
 ---
 

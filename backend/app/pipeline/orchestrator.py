@@ -73,7 +73,7 @@ class VideoPipelineOrchestrator:
                     key = f"tmp/{preview_id}/assets/{asset.asset_id}.png"
                     raw_prompt = f"{plan.style_guide}\n\n{asset.prompt}" if plan.style_guide else asset.prompt
                     out_key = await self.providers.image.generate_image(
-                        prompt=apply_image_rules(raw_prompt, is_kontext=False),
+                        prompt=apply_image_rules(raw_prompt, is_kontext=False, visual_style=plan.visual_style),
                         aspect_ratio=plan.aspect_ratio,
                         output_key=key,
                         seed=base_seed + idx,
@@ -105,7 +105,12 @@ class VideoPipelineOrchestrator:
                             else (clip.keyframe_prompt or clip.script[:900])
                         )
                         out_kf = await self.providers.image.compose_keyframe(
-                            prompt=apply_image_rules(raw_kf, is_kontext=True, allow_camera_look=clip.allow_camera_look),
+                            prompt=apply_image_rules(
+                                raw_kf,
+                                is_kontext=True,
+                                allow_camera_look=clip.allow_camera_look,
+                                visual_style=plan.visual_style,
+                            ),
                             reference_image_keys=clip_refs[:4],
                             aspect_ratio=plan.aspect_ratio,
                             output_key=kf_key,
@@ -118,7 +123,12 @@ class VideoPipelineOrchestrator:
                             else (clip.keyframe_prompt or "")
                         )
                         out_kf = await self.providers.image.generate_image(
-                            prompt=apply_image_rules(raw_kf, is_kontext=False, allow_camera_look=clip.allow_camera_look),
+                            prompt=apply_image_rules(
+                                raw_kf,
+                                is_kontext=False,
+                                allow_camera_look=clip.allow_camera_look,
+                                visual_style=plan.visual_style,
+                            ),
                             aspect_ratio=plan.aspect_ratio,
                             output_key=kf_key,
                             seed=base_seed + 50 + idx,
@@ -185,6 +195,7 @@ class VideoPipelineOrchestrator:
         )
 
         clip_audio_keys: dict[int, str] = {}
+        clip_audio_overrides: dict[int, Path] = {}
         clip_local_wavs: dict[int, Path] = {}
         clip_speech_durations: dict[int, float] = {}
 
@@ -257,11 +268,24 @@ class VideoPipelineOrchestrator:
                         target_duration_seconds=clip.duration_seconds,
                         mic_distance=clip.mic_distance,
                     )
-                    padded_key = f"tmp/{job.job_id}/audio/clip_{clip.index:02d}.wav"
-                    self.storage.upload_file(local_padded, padded_key, content_type="audio/wav")
-                    temp_keys_to_cleanup.append(padded_key)
-                    clip_audio_keys[clip.index] = padded_key
                     clip_local_wavs[clip.index] = local_padded
+                    if clip.offscreen_narration:
+                        # Off-screen narration: feed frozen SILENT WAV to LTX-2.5 so on-screen characters
+                        # never flap their lips to the narrator, then mux real narration WAV during FFmpeg stitch!
+                        silent_wav = self.stitcher.generate_silent_wav(
+                            tmp_root / f"narr_silent_{clip.index:02d}.wav",
+                            duration_seconds=clip.duration_seconds,
+                        )
+                        silent_key = f"tmp/{job.job_id}/audio/clip_{clip.index:02d}_silent.wav"
+                        self.storage.upload_file(silent_wav, silent_key, content_type="audio/wav")
+                        temp_keys_to_cleanup.append(silent_key)
+                        clip_audio_keys[clip.index] = silent_key
+                        clip_audio_overrides[clip.index] = local_padded
+                    else:
+                        padded_key = f"tmp/{job.job_id}/audio/clip_{clip.index:02d}.wav"
+                        self.storage.upload_file(local_padded, padded_key, content_type="audio/wav")
+                        temp_keys_to_cleanup.append(padded_key)
+                        clip_audio_keys[clip.index] = padded_key
 
                     mode = "voice_clone" if ref_audio_key else "voice_design"
                     job.add_log(
@@ -297,7 +321,7 @@ class VideoPipelineOrchestrator:
                 raw_asset_prompt = (
                     f"{plan.style_guide}\n\n{asset.prompt}" if plan.style_guide else asset.prompt
                 )
-                asset_prompt = apply_image_rules(raw_asset_prompt, is_kontext=False)
+                asset_prompt = apply_image_rules(raw_asset_prompt, is_kontext=False, visual_style=plan.visual_style)
                 generated_key = await self.providers.image.generate_image(
                     prompt=asset_prompt,
                     aspect_ratio=plan.aspect_ratio,
@@ -373,7 +397,10 @@ class VideoPipelineOrchestrator:
                             f"Match this exact shot framing and opening moment: {clip.script[:900]}"
                         )
                     kf_prompt = apply_image_rules(
-                        raw_kf_prompt, is_kontext=True, allow_camera_look=clip.allow_camera_look
+                        raw_kf_prompt,
+                        is_kontext=True,
+                        allow_camera_look=clip.allow_camera_look,
+                        visual_style=plan.visual_style,
                     )
                     try:
                         out_kf = await self.providers.image.compose_keyframe(
@@ -402,7 +429,10 @@ class VideoPipelineOrchestrator:
                         else clip.keyframe_prompt
                     )
                     still_prompt = apply_image_rules(
-                        raw_still_prompt, is_kontext=False, allow_camera_look=clip.allow_camera_look
+                        raw_still_prompt,
+                        is_kontext=False,
+                        allow_camera_look=clip.allow_camera_look,
+                        visual_style=plan.visual_style,
                     )
                     try:
                         out_kf = await self.providers.image.generate_image(
@@ -449,6 +479,7 @@ class VideoPipelineOrchestrator:
                 speaker_switched = bool(
                     prev_frame_key
                     and clip.dialogue
+                    and not clip.offscreen_narration
                     and prev_clip is not None
                     and prev_clip.speaker != clip.speaker
                 )
@@ -465,6 +496,8 @@ class VideoPipelineOrchestrator:
                     has_dialogue=bool(clip.dialogue),
                     allow_camera_look=clip.allow_camera_look,
                     speaker_switched=speaker_switched,
+                    visual_style=plan.visual_style,
+                    offscreen_narration=clip.offscreen_narration,
                 )
 
                 clip_audio_key = clip_audio_keys.get(idx)
@@ -552,6 +585,20 @@ class VideoPipelineOrchestrator:
                     sfx_cues=resolved_cues,
                     seed=base_seed + 500,
                 )
+            background_audio_wav: Path | None = None
+            if self.stitcher._has_ffmpeg() and plan.background_audio_key:
+                raw_bg = self.storage.download_file(
+                    plan.background_audio_key,
+                    tmp_root / f"bg_raw{Path(plan.background_audio_key).suffix or '.wav'}",
+                )
+                background_audio_wav = self.stitcher.prepare_background_audio(
+                    raw_bg,
+                    tmp_root / "bg_music.wav",
+                    start_seconds=plan.background_audio_start_seconds,
+                    target_duration_seconds=total_timeline_sec,
+                    volume_db=plan.background_audio_volume_db,
+                )
+
             reverb_mode = resolve_room_reverb_mode(plan.room_reverb, plan.ambient_sound)
 
             # 4b. Envelope-aligned burned-in viral captions
@@ -580,6 +627,8 @@ class VideoPipelineOrchestrator:
                 clip_local_paths,
                 tmp_root / "final.mp4",
                 soundscape_wav=soundscape_wav,
+                background_audio_wav=background_audio_wav,
+                clip_audio_overrides=clip_audio_overrides or None,
                 room_reverb_mode=reverb_mode,
                 subtitle_ass_path=ass_path,
             )
@@ -588,7 +637,8 @@ class VideoPipelineOrchestrator:
             self.storage.upload_file(final_local, final_key, content_type="video/mp4")
             job.set_step("stitch", "done")
             job.add_log(
-                f"Stitched {len(clip_local_paths)} clip(s) ({final_size} bytes, ambient={plan.ambient_sound}, "
+                f"Stitched {len(clip_local_paths)} clip(s) ({final_size} bytes, style={plan.visual_style}, "
+                f"ambient={plan.ambient_sound}, bg_music={background_audio_wav is not None}, "
                 f"reverb={reverb_mode}, sfx={len(resolved_cues)}, captions={ass_path is not None}) "
                 f"and uploaded -> {final_key} in {time.monotonic() - t_stitch:.2f}s"
             )
