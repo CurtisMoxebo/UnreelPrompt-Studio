@@ -39,5 +39,9 @@ class CustomVideoStrategy(VideoGenerationStrategy):
             audio_guide=script_plan.audio_guide,
             assets_to_generate=script_plan.assets,
             preexisting_assets={},
+            voice_cast=script_plan.voice_cast,
             clips=script_plan.clips,
+            ambient_sound=script_plan.ambient_sound,
+            sfx_cues=script_plan.sfx_cues,
+            captions=script_plan.captions,
         )

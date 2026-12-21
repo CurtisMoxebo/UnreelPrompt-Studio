@@ -8,7 +8,7 @@ from typing import Any, Awaitable, Callable
 
 from pydantic import BaseModel
 
-from app.providers.base import AssetSpec, ClipSpec, VoiceProfile
+from app.providers.base import AssetSpec, ClipSpec, SfxCueSpec, VoiceProfile
 from app.providers.registry import ProviderBundle
 
 
@@ -25,6 +25,11 @@ class ExecutionPlan:
     preexisting_asset_kinds: dict[str, str] = field(default_factory=dict)  # asset_id -> kind
     voice_cast: dict[str, VoiceProfile] = field(default_factory=dict)
     clips: list[ClipSpec] = field(default_factory=list)
+    ambient_sound: str = "room_tone"
+    ambient_volume_db: float = -40.5
+    room_reverb: str = "auto"
+    sfx_cues: list[SfxCueSpec] = field(default_factory=list)
+    captions: bool = True
 
 
 ProgressCallback = Callable[[str, int], Awaitable[None]]

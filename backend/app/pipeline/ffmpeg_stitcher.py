@@ -1,12 +1,15 @@
-"""FFmpeg utilities for frame extraction and A/V-sync-locked multi-clip stitching."""
+"""FFmpeg utilities for frame extraction, TTS silence trimming, and A/V-sync-locked stitching."""
 
 from __future__ import annotations
 
 import logging
 import shutil
 import subprocess
+import wave
 from pathlib import Path
 
+from app.pipeline.audio_post import build_room_glue_filter
+from app.pipeline.captions import escape_ffmpeg_filter_path
 from app.providers.mock_providers import TINY_PNG
 
 logger = logging.getLogger("unreel.ffmpeg")
@@ -23,8 +26,7 @@ class FFmpegStitcher:
     def _has_ffprobe(self) -> bool:
         return shutil.which(self.ffprobe_bin) is not None
 
-    def _probe_video_duration(self, video_path: Path) -> float | None:
-        """Return the exact video stream duration in seconds via ffprobe."""
+    def _probe_stream_duration(self, media_path: Path, stream_selector: str) -> float | None:
         if not self._has_ffprobe():
             return None
         cmd = [
@@ -32,12 +34,12 @@ class FFmpegStitcher:
             "-v",
             "error",
             "-select_streams",
-            "v:0",
+            stream_selector,
             "-show_entries",
             "stream=duration",
             "-of",
             "default=noprint_wrappers=1:nokey=1",
-            str(video_path),
+            str(media_path),
         ]
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode == 0:
@@ -49,6 +51,16 @@ class FFmpegStitcher:
             except ValueError:
                 pass
         return None
+
+    def _probe_video_duration(self, video_path: Path) -> float | None:
+        """Return the exact video stream duration in seconds via ffprobe."""
+        return self._probe_stream_duration(video_path, "v:0")
+
+    def probe_video_duration(self, video_path: Path) -> float | None:
+        return self._probe_video_duration(video_path)
+
+    def probe_audio_duration(self, audio_path: Path) -> float | None:
+        return self._probe_stream_duration(audio_path, "a:0")
 
     def extract_first_frame(self, video_path: Path, output_image_path: Path) -> Path:
         """Extract the opening frame of a video resource so it can guide Kontext/LTX-2.5."""
@@ -98,9 +110,60 @@ class FFmpegStitcher:
                 result.returncode,
                 result.stderr.decode("utf-8", errors="ignore")[-400:],
             )
-        # Fallback for mock placeholder clips in dev/test
         output_image_path.write_bytes(TINY_PNG)
         return output_image_path
+
+    def generate_silent_wav(
+        self,
+        output_wav: Path,
+        *,
+        duration_seconds: float,
+        sample_rate: int = 48000,
+    ) -> Path:
+        """Create a clean silent stereo PCM WAV so silent beats freeze LTX-2.5 audio cleanly."""
+        output_wav.parent.mkdir(parents=True, exist_ok=True)
+        num_frames = max(1, int(round(duration_seconds * sample_rate)))
+        with wave.open(str(output_wav), "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(sample_rate)
+            w.writeframes(bytes(num_frames * 4))
+        return output_wav
+
+    def trim_tts_silence(self, input_wav: Path, output_wav: Path) -> tuple[Path, float | None]:
+        """Strip dead leading and trailing silence from raw TTS output to tighten clip seams."""
+        output_wav.parent.mkdir(parents=True, exist_ok=True)
+        if self._has_ffmpeg():
+            af = (
+                "silenceremove=start_periods=1:start_silence=0.02:start_threshold=-45dB,"
+                "areverse,"
+                "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-45dB,"
+                "areverse"
+            )
+            cmd = [
+                self.ffmpeg_bin,
+                "-y",
+                "-i",
+                str(input_wav),
+                "-af",
+                af,
+                "-c:a",
+                "pcm_s16le",
+                str(output_wav),
+            ]
+            result = subprocess.run(cmd, capture_output=True)
+            if result.returncode == 0 and output_wav.exists() and output_wav.stat().st_size > 44:
+                trimmed_dur = self.probe_audio_duration(output_wav)
+                if trimmed_dur is not None and trimmed_dur >= 0.35:
+                    logger.info(
+                        "Trimmed TTS silence %s -> %s (duration=%.2fs)",
+                        input_wav.name,
+                        output_wav.name,
+                        trimmed_dur,
+                    )
+                    return output_wav, trimmed_dur
+        shutil.copyfile(input_wav, output_wav)
+        return output_wav, None
 
     def pad_audio_to_duration(
         self,
@@ -154,8 +217,16 @@ class FFmpegStitcher:
         shutil.copyfile(input_wav, output_wav)
         return output_wav
 
-    def _build_locked_concat_filter(self, durations: list[float | None]) -> str:
-        """Build an A/V-locked FFmpeg filter_complex with zero cumulative sync drift.
+    def _build_locked_concat_filter(
+        self,
+        durations: list[float | None],
+        *,
+        has_soundscape: bool = False,
+        room_reverb_mode: str = "none",
+        subtitle_ass_path: Path | None = None,
+        total_duration: float | None = None,
+    ) -> str:
+        """Build an A/V-locked FFmpeg filter_complex with optional soundscape, room glue, and captions.
 
         Each clip's audio is resampled to 48 kHz stereo and padded/trimmed to match its exact
         video duration before interleaved `concat=n=N:v=1:a=1`, with non-overlapping 10ms
@@ -187,64 +258,94 @@ class FFmpegStitcher:
             parts.append(",".join(audio_chain) + f"[a{i}]")
             concat_inputs.append(f"[v{i}][a{i}]")
 
-        parts.append(f"{''.join(concat_inputs)}concat=n={count}:v=1:a=1[v_cat][a_cat]")
-        # Center-crop 1088x1920 -> exact 1080x1920 (9:16) or 1920x1088 -> 1920x1080 (16:9) for social platforms
+        if count > 1:
+            parts.append(f"{''.join(concat_inputs)}concat=n={count}:v=1:a=1[v_cat][a_cat]")
+            v_src = "[v_cat]"
+            a_src = "[a_cat]"
+        else:
+            v_src = "[v0]"
+            a_src = "[a0]"
+
+        # Center-crop 1088x1920 -> exact 1080x1920 (9:16) or 1920x1088 -> 1920x1080 (16:9)
+        crop_expr = "crop='if(gt(iw,ih),min(iw,1920),min(iw,1080))':'if(gt(iw,ih),min(ih,1080),min(ih,1920))'"
+        if subtitle_ass_path is not None:
+            escaped_ass = escape_ffmpeg_filter_path(subtitle_ass_path)
+            parts.append(f"{v_src}{crop_expr},ass='{escaped_ass}'[vout]")
+        else:
+            parts.append(f"{v_src}{crop_expr}[vout]")
+
+        reverb_filter = build_room_glue_filter(room_reverb_mode)
+        if not has_soundscape and not reverb_filter:
+            # Normalize loudness, then resample explicitly back to 48 kHz (loudnorm defaults to 96/192 kHz)
+            parts.append(f"{a_src}loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[aout]")
+            return ";".join(parts)
+
+        # Normalize dialogue before optional room glue and ambient bed mixing
         parts.append(
-            "[v_cat]crop='if(gt(iw,ih),min(iw,1920),min(iw,1080))':'if(gt(iw,ih),min(ih,1080),min(ih,1920))'[vout]"
+            f"{a_src}loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a_norm]"
         )
-        # Normalize loudness, then resample explicitly back to 48 kHz (loudnorm defaults to 96/192 kHz)
-        parts.append("[a_cat]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[aout]")
+        if reverb_filter:
+            parts.append("[a_norm]asplit=2[a_dry][a_wet_in]")
+            parts.append(f"[a_wet_in]{reverb_filter}[a_wet]")
+            parts.append("[a_dry][a_wet]amix=inputs=2:duration=first:normalize=0[a_voice]")
+        else:
+            parts.append("[a_norm]anull[a_voice]")
+
+        trim_tail = ""
+        if total_duration is not None and total_duration > 0.25:
+            fade_st = max(0.0, total_duration - 0.14)
+            trim_tail = f",atrim=0:{total_duration:.6f},afade=t=out:st={fade_st:.6f}:d=0.14"
+
+        if has_soundscape:
+            parts.append(
+                f"[{count}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a_bed]"
+            )
+            parts.append(
+                f"[a_voice][a_bed]amix=inputs=2:duration=first:normalize=0{trim_tail},"
+                "alimiter=limit=0.95:attack=5:release=50,aresample=48000[aout]"
+            )
+        else:
+            parts.append(
+                f"[a_voice]alimiter=limit=0.95:attack=5:release=50{trim_tail},aresample=48000[aout]"
+            )
+
         return ";".join(parts)
 
-    def stitch_clips(self, clip_paths: list[Path], output_path: Path) -> Path:
+    def stitch_clips(
+        self,
+        clip_paths: list[Path],
+        output_path: Path,
+        *,
+        soundscape_wav: Path | None = None,
+        room_reverb_mode: str = "none",
+        subtitle_ass_path: Path | None = None,
+    ) -> Path:
         if not clip_paths:
             raise ValueError("Cannot stitch an empty list of clips")
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        if len(clip_paths) == 1:
-            if self._has_ffmpeg():
-                cmd_single = [
-                    self.ffmpeg_bin,
-                    "-y",
-                    "-i",
-                    str(clip_paths[0].resolve()),
-                    "-vf",
-                    "crop='if(gt(iw,ih),min(iw,1920),min(iw,1080))':'if(gt(iw,ih),min(ih,1080),min(ih,1920))'",
-                    "-af",
-                    "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000",
-                    "-c:v",
-                    "libx264",
-                    "-crf",
-                    "18",
-                    "-preset",
-                    "medium",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-c:a",
-                    "aac",
-                    "-ar",
-                    "48000",
-                    "-ac",
-                    "2",
-                    "-b:a",
-                    "192k",
-                    "-movflags",
-                    "+faststart",
-                    str(output_path),
-                ]
-                res = subprocess.run(cmd_single, capture_output=True)
-                if res.returncode == 0 and output_path.exists() and output_path.stat().st_size > 0:
-                    return output_path
-            shutil.copyfile(clip_paths[0], output_path)
-            return output_path
+
+        has_soundscape = soundscape_wav is not None and soundscape_wav.exists()
+        has_subs = subtitle_ass_path is not None and subtitle_ass_path.exists()
 
         if self._has_ffmpeg():
             durations = [self._probe_video_duration(p) for p in clip_paths]
-            filter_graph = self._build_locked_concat_filter(durations)
+            known_durs = [d for d in durations if d is not None]
+            total_dur = sum(known_durs) if len(known_durs) == len(durations) else None
 
-            # Primary A/V-locked stitch: CRF 18 H.264 + 48 kHz 192k AAC + per-clip duration lock
+            filter_graph = self._build_locked_concat_filter(
+                durations,
+                has_soundscape=has_soundscape,
+                room_reverb_mode=room_reverb_mode,
+                subtitle_ass_path=subtitle_ass_path if has_subs else None,
+                total_duration=total_dur,
+            )
+
+            # Primary A/V-locked stitch: CRF 18 H.264 + 48 kHz 192k AAC + soundscape + captions
             cmd_polished = [self.ffmpeg_bin, "-y"]
             for p in clip_paths:
                 cmd_polished.extend(["-i", str(p.resolve())])
+            if has_soundscape and soundscape_wav is not None:
+                cmd_polished.extend(["-i", str(soundscape_wav.resolve())])
             cmd_polished.extend(
                 [
                     "-filter_complex",
@@ -277,8 +378,11 @@ class FFmpegStitcher:
             result = subprocess.run(cmd_polished, capture_output=True)
             if result.returncode == 0 and output_path.exists() and output_path.stat().st_size > 0:
                 logger.info(
-                    "FFmpeg stitched %d clips with A/V-locked concat (CRF 18, 48kHz AAC) -> %s",
+                    "FFmpeg stitched %d clip(s) (CRF 18, 48kHz AAC, soundscape=%s, reverb=%s, captions=%s) -> %s",
                     len(clip_paths),
+                    has_soundscape,
+                    room_reverb_mode,
+                    has_subs,
                     output_path.name,
                 )
                 return output_path
@@ -286,10 +390,13 @@ class FFmpegStitcher:
             logger.warning(
                 "FFmpeg A/V-locked stitch failed (rc=%s), falling back to concat demuxer: %s",
                 result.returncode,
-                result.stderr.decode("utf-8", errors="ignore")[-300:],
+                result.stderr.decode("utf-8", errors="ignore")[-400:],
             )
 
             # Fallback: concat demuxer with CRF 18 H.264 (handles clips without audio streams)
+            if len(clip_paths) == 1:
+                shutil.copyfile(clip_paths[0], output_path)
+                return output_path
             list_file = output_path.parent / "concat_list.txt"
             list_file.write_text(
                 "\n".join(f"file '{p.resolve().as_posix()}'" for p in clip_paths),
@@ -335,6 +442,9 @@ class FFmpegStitcher:
             )
 
         # Fallback for mock placeholder clips in dev/test
+        if len(clip_paths) == 1:
+            shutil.copyfile(clip_paths[0], output_path)
+            return output_path
         with output_path.open("wb") as out_fh:
             for p in clip_paths:
                 out_fh.write(p.read_bytes())

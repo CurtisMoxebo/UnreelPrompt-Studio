@@ -23,6 +23,15 @@ class VoiceProfile:
 
 
 @dataclass
+class SfxCueSpec:
+    clip_index: int = 0
+    offset_seconds: float = 0.0
+    kind: str = ""
+    volume_db: float = -18.0
+    duration_seconds: float | None = None
+
+
+@dataclass
 class AudioResult:
     object_key: str
     duration_seconds: float
@@ -39,8 +48,9 @@ class ClipSpec:
     speaker: str | None = None
     dialogue: str | None = None
     voice_instruct: str | None = None
-    lead_in_seconds: float = 0.25
-    tail_seconds: float = 0.75
+    lead_in_seconds: float = 0.15
+    tail_seconds: float = 0.35
+    allow_camera_look: bool = False
 
 
 @dataclass
@@ -50,6 +60,10 @@ class ScriptPlan:
     clips: list[ClipSpec]
     style_guide: str = ""
     audio_guide: str = ""
+    voice_cast: dict[str, VoiceProfile] = field(default_factory=dict)
+    ambient_sound: str = "room_tone"
+    sfx_cues: list[SfxCueSpec] = field(default_factory=list)
+    captions: bool = True
 
 
 class ScriptProvider(ABC):
@@ -129,6 +143,7 @@ class VideoProvider(ABC):
         reference_image_keys: list[str] | None = None,
         previous_frame_key: str | None = None,
         audio_key: str | None = None,
+        negative_prompt: str | None = None,
         seed: int = 42,
     ) -> str:
         ...

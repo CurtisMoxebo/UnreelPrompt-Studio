@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from app.providers.base import AssetSpec, ClipSpec, VoiceProfile
+from app.providers.base import AssetSpec, ClipSpec, SfxCueSpec, VoiceProfile
 from app.providers.registry import ProviderBundle
 from app.strategies.base import ExecutionPlan, ProgressCallback, VideoGenerationStrategy
 from app.strategies.schemas import PersonalizedVideoPayload
@@ -54,6 +54,17 @@ class PersonalizedVideoStrategy(VideoGenerationStrategy):
             for vid, spec in payload.voice_cast.items()
         }
 
+        sfx_cues = [
+            SfxCueSpec(
+                clip_index=cue.clip_index,
+                offset_seconds=cue.offset_seconds,
+                kind=cue.kind.strip().lower(),
+                volume_db=cue.volume_db,
+                duration_seconds=cue.duration_seconds,
+            )
+            for cue in payload.sfx_cues
+        ]
+
         clips = [
             ClipSpec(
                 index=idx,
@@ -67,6 +78,7 @@ class PersonalizedVideoStrategy(VideoGenerationStrategy):
                 voice_instruct=clip.voice_instruct.strip() if clip.voice_instruct else None,
                 lead_in_seconds=clip.lead_in_seconds,
                 tail_seconds=clip.tail_seconds,
+                allow_camera_look=clip.allow_camera_look,
             )
             for idx, clip in enumerate(payload.clips)
         ]
@@ -83,4 +95,9 @@ class PersonalizedVideoStrategy(VideoGenerationStrategy):
             preexisting_asset_kinds=preexisting_asset_kinds,
             voice_cast=voice_cast,
             clips=clips,
+            ambient_sound=payload.ambient_sound.strip().lower(),
+            ambient_volume_db=payload.ambient_volume_db,
+            room_reverb=payload.room_reverb,
+            sfx_cues=sfx_cues,
+            captions=payload.captions,
         )

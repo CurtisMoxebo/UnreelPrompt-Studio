@@ -11,8 +11,17 @@ from typing import Callable
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.models import VideoRecord
+from app.pipeline.audio_post import ResolvedSfxCue, render_soundscape_wav, resolve_room_reverb_mode
+from app.pipeline.captions import ClipCaptionInput, build_caption_segments, write_ass_subtitles
 from app.pipeline.ffmpeg_stitcher import FFmpegStitcher
 from app.pipeline.queue_manager import GenerationJob
+from app.pipeline.rulebook import (
+    LTX_NEGATIVE_PROMPT,
+    apply_image_rules,
+    apply_tts_rules,
+    apply_video_rules,
+    validate_plan_rules,
+)
 from app.providers.registry import ProviderBundle
 from app.storage.r2 import StorageProvider
 from app.strategies.registry import get_strategy
@@ -55,7 +64,8 @@ class VideoPipelineOrchestrator:
         job.add_log(
             f"Plan ready in {time.monotonic() - t_plan:.2f}s: title={plan.title!r}, "
             f"aspect={plan.aspect_ratio}, assets_to_generate={len(plan.assets_to_generate)}, "
-            f"preexisting_assets={len(plan.preexisting_assets)}, clips={len(plan.clips)}"
+            f"preexisting_assets={len(plan.preexisting_assets)}, clips={len(plan.clips)}, "
+            f"ambient={plan.ambient_sound}, captions={plan.captions}"
         )
         for c in plan.clips:
             preview = c.script[:90].replace("\n", " ")
@@ -63,6 +73,8 @@ class VideoPipelineOrchestrator:
                 f"  Clip {c.index + 1}: {c.duration_seconds}s | prev_frame={c.use_previous_frame} | "
                 f"assets={c.asset_ids} | {preview!r}"
             )
+        for rule_warn in validate_plan_rules(plan):
+            job.add_log(rule_warn)
 
         temp_keys_to_cleanup: list[str] = []
         asset_keys: dict[str, str] = dict(plan.preexisting_assets)
@@ -74,17 +86,21 @@ class VideoPipelineOrchestrator:
             else (zlib.crc32(job.job_id.encode("utf-8")) % 100000) + 1000
         )
 
-        # 1b. Audio-First TTS stage (Qwen3-TTS) — runs BEFORE ComfyUI loads Flux/LTX so zero VRAM conflict!
         clip_audio_keys: dict[int, str] = {}
-        clips_with_dialogue = [c for c in plan.clips if c.dialogue]
-        if clips_with_dialogue and self.providers.tts is not None:
-            speaker_anchors: dict[str, tuple[str, str]] = {}
-            for vid, vp in plan.voice_cast.items():
-                if vp.ref_audio_key:
-                    speaker_anchors[vid] = (vp.ref_audio_key, vp.ref_text or "")
+        clip_local_wavs: dict[int, Path] = {}
+        clip_speech_durations: dict[int, float] = {}
 
-            with tempfile.TemporaryDirectory() as audio_tmp:
-                audio_tmp_root = Path(audio_tmp)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_root = Path(tmpdir)
+
+            # 1b. Audio-First TTS stage (Qwen3-TTS) — runs BEFORE ComfyUI loads Flux/LTX so zero VRAM conflict!
+            clips_with_dialogue = [c for c in plan.clips if c.dialogue]
+            if clips_with_dialogue and self.providers.tts is not None:
+                speaker_anchors: dict[str, tuple[str, str]] = {}
+                for vid, vp in plan.voice_cast.items():
+                    if vp.ref_audio_key:
+                        speaker_anchors[vid] = (vp.ref_audio_key, vp.ref_text or "")
+
                 for c_idx, clip in enumerate(clips_with_dialogue):
                     await report(
                         f"Generating locked voice audio {c_idx + 1}/{len(clips_with_dialogue)}",
@@ -94,7 +110,7 @@ class VideoPipelineOrchestrator:
                     vp = plan.voice_cast.get(speaker_id)
                     language = vp.language if vp else "English"
                     base_desc = vp.voice_description if vp else ""
-                    instruct = ". ".join(p for p in (base_desc, clip.voice_instruct or "") if p)
+                    instruct = apply_tts_rules(base_desc, clip.voice_instruct or "")
 
                     ref_audio_key: str | None = None
                     ref_text: str | None = None
@@ -120,19 +136,25 @@ class VideoPipelineOrchestrator:
                     if speaker_id not in speaker_anchors:
                         speaker_anchors[speaker_id] = (audio_res.object_key, clip.dialogue or "")
 
-                    # Fit clip duration cleanly to lead_in + speech + tail (capped at 10.0s LTX max)
+                    local_raw = self.storage.download_file(
+                        audio_res.object_key, tmp_root / f"raw_{clip.index:02d}.wav"
+                    )
+                    local_trimmed, trimmed_dur = self.stitcher.trim_tts_silence(
+                        local_raw, tmp_root / f"trimmed_{clip.index:02d}.wav"
+                    )
+                    true_speech_dur = trimmed_dur if trimmed_dur is not None else audio_res.duration_seconds
+                    clip_speech_durations[clip.index] = true_speech_dur
+
+                    # Fit spoken clip tightly to lead_in + trimmed speech + tail (capped at 10.0s LTX max)
                     needed_dur = round(
-                        min(10.0, max(clip.duration_seconds, clip.lead_in_seconds + audio_res.duration_seconds + clip.tail_seconds)),
+                        min(10.0, max(2.5, clip.lead_in_seconds + true_speech_dur + clip.tail_seconds)),
                         2,
                     )
                     clip.duration_seconds = needed_dur
 
-                    local_raw = self.storage.download_file(
-                        audio_res.object_key, audio_tmp_root / f"raw_{clip.index:02d}.wav"
-                    )
                     local_padded = self.stitcher.pad_audio_to_duration(
-                        local_raw,
-                        audio_tmp_root / f"padded_{clip.index:02d}.wav",
+                        local_trimmed,
+                        tmp_root / f"padded_{clip.index:02d}.wav",
                         lead_in_seconds=clip.lead_in_seconds,
                         target_duration_seconds=clip.duration_seconds,
                     )
@@ -140,51 +162,66 @@ class VideoPipelineOrchestrator:
                     self.storage.upload_file(local_padded, padded_key, content_type="audio/wav")
                     temp_keys_to_cleanup.append(padded_key)
                     clip_audio_keys[clip.index] = padded_key
+                    clip_local_wavs[clip.index] = local_padded
 
                     mode = "voice_clone" if ref_audio_key else "voice_design"
                     job.add_log(
                         f"Generated TTS audio for clip {clip.index + 1} (speaker={speaker_id}, mode={mode}, "
-                        f"speech={audio_res.duration_seconds:.2f}s -> clip={clip.duration_seconds:.2f}s) "
+                        f"speech={true_speech_dur:.2f}s -> clip={clip.duration_seconds:.2f}s) "
                         f"in {time.monotonic() - t_tts:.2f}s (gpu={tts_gpu_sec:.2f}s)"
                     )
 
-        # 2. Generate reference images (characters, locations, prompt resources)
-        job.set_step("assets", "in_progress")
-        total_assets = len(plan.assets_to_generate)
-        for idx, asset in enumerate(plan.assets_to_generate):
-            pct = 15 + int(((idx + 1) / max(1, total_assets)) * 20)
-            await report(f"Generating reference image {idx + 1}/{total_assets} ({asset.kind})", pct)
-            key = f"tmp/{job.job_id}/assets/{asset.asset_id}.png"
-            t_img = time.monotonic()
-            asset_prompt = (
-                f"{plan.style_guide}\n\n{asset.prompt}" if plan.style_guide else asset.prompt
-            )
-            generated_key = await self.providers.image.generate_image(
-                prompt=asset_prompt,
-                aspect_ratio=plan.aspect_ratio,
-                output_key=key,
-                seed=base_seed + idx,
-            )
-            img_gpu_sec = float(getattr(self.providers.image, "last_execution_seconds", 0.0))
-            total_gpu_seconds += img_gpu_sec
-            asset_keys[asset.asset_id] = generated_key
-            asset_kinds[asset.asset_id] = "image"
-            temp_keys_to_cleanup.append(generated_key)
-            job.add_log(
-                f"Generated asset '{asset.asset_id}' ({asset.kind}) -> {generated_key} "
-                f"in {time.monotonic() - t_img:.2f}s (gpu={img_gpu_sec:.2f}s)"
-            )
-        job.set_step("assets", "done")
-        job.progress_percent = 35
+                # For any silent reaction/beat clip inside an Audio-First video, provide a clean silent
+                # frozen WAV so LTX-2.5 keeps every character's mouth shut and adds no stray audio noise.
+                for clip in plan.clips:
+                    if clip.index not in clip_audio_keys:
+                        silent_wav = self.stitcher.generate_silent_wav(
+                            tmp_root / f"silent_{clip.index:02d}.wav",
+                            duration_seconds=clip.duration_seconds,
+                        )
+                        silent_key = f"tmp/{job.job_id}/audio/clip_{clip.index:02d}_silent.wav"
+                        self.storage.upload_file(silent_wav, silent_key, content_type="audio/wav")
+                        temp_keys_to_cleanup.append(silent_key)
+                        clip_audio_keys[clip.index] = silent_key
+                        job.add_log(
+                            f"Prepared frozen silent WAV for clip {clip.index + 1} ({clip.duration_seconds:.2f}s silent beat)"
+                        )
 
-        # 3. Generate each clip (<= 10s), carrying last frame forward AND preserving multi-reference guides
-        job.set_step("clips", "in_progress")
-        total_clips = len(plan.clips)
-        clip_local_paths: list[Path] = []
-        last_frame_key: str | None = None
+            # 2. Generate reference images (characters, locations, prompt resources)
+            job.set_step("assets", "in_progress")
+            total_assets = len(plan.assets_to_generate)
+            for idx, asset in enumerate(plan.assets_to_generate):
+                pct = 15 + int(((idx + 1) / max(1, total_assets)) * 20)
+                await report(f"Generating reference image {idx + 1}/{total_assets} ({asset.kind})", pct)
+                key = f"tmp/{job.job_id}/assets/{asset.asset_id}.png"
+                t_img = time.monotonic()
+                raw_asset_prompt = (
+                    f"{plan.style_guide}\n\n{asset.prompt}" if plan.style_guide else asset.prompt
+                )
+                asset_prompt = apply_image_rules(raw_asset_prompt, is_kontext=False)
+                generated_key = await self.providers.image.generate_image(
+                    prompt=asset_prompt,
+                    aspect_ratio=plan.aspect_ratio,
+                    output_key=key,
+                    seed=base_seed + idx,
+                )
+                img_gpu_sec = float(getattr(self.providers.image, "last_execution_seconds", 0.0))
+                total_gpu_seconds += img_gpu_sec
+                asset_keys[asset.asset_id] = generated_key
+                asset_kinds[asset.asset_id] = "image"
+                temp_keys_to_cleanup.append(generated_key)
+                job.add_log(
+                    f"Generated asset '{asset.asset_id}' ({asset.kind}) -> {generated_key} "
+                    f"in {time.monotonic() - t_img:.2f}s (gpu={img_gpu_sec:.2f}s)"
+                )
+            job.set_step("assets", "done")
+            job.progress_percent = 35
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmp_root = Path(tmpdir)
+            # 3. Generate each clip (<= 10s), carrying last frame forward AND preserving reference guides
+            job.set_step("clips", "in_progress")
+            total_clips = len(plan.clips)
+            clip_local_paths: list[Path] = []
+            last_frame_key: str | None = None
 
             # Convert any uploaded video resources into reference frame PNGs so Kontext/LTX can use them
             for aid, kind in list(asset_kinds.items()):
@@ -224,18 +261,21 @@ class VideoPipelineOrchestrator:
 
                 if wants_kontext:
                     if clip.keyframe_prompt:
-                        kf_prompt = (
+                        raw_kf_prompt = (
                             f"{plan.style_guide}\n\n{clip.keyframe_prompt}"
                             if plan.style_guide
                             else clip.keyframe_prompt
                         )
                     else:
-                        kf_prompt = (
+                        raw_kf_prompt = (
                             f"Photorealistic opening movie still frame combining the exact subjects, clothing, "
                             f"and setting from the reference images. "
                             f"{(plan.style_guide + ' ') if plan.style_guide else ''}"
                             f"Match this exact shot framing and opening moment: {clip.script[:900]}"
                         )
+                    kf_prompt = apply_image_rules(
+                        raw_kf_prompt, is_kontext=True, allow_camera_look=clip.allow_camera_look
+                    )
                     try:
                         out_kf = await self.providers.image.compose_keyframe(
                             prompt=kf_prompt,
@@ -257,10 +297,13 @@ class VideoPipelineOrchestrator:
                             f"Keyframe composition skipped for clip {idx + 1} (falling back to primary ref): {kf_exc}"
                         )
                 elif wants_krea_still and clip.keyframe_prompt:
-                    still_prompt = (
+                    raw_still_prompt = (
                         f"{plan.style_guide}\n\n{clip.keyframe_prompt}"
                         if plan.style_guide
                         else clip.keyframe_prompt
+                    )
+                    still_prompt = apply_image_rules(
+                        raw_still_prompt, is_kontext=False, allow_camera_look=clip.allow_camera_look
                     )
                     try:
                         out_kf = await self.providers.image.generate_image(
@@ -285,7 +328,7 @@ class VideoPipelineOrchestrator:
             for idx, clip in enumerate(plan.clips):
                 pct = 35 + int((idx / max(1, total_clips)) * 50)
                 await report(
-                    f"Generating clip {idx + 1}/{total_clips} ({clip.duration_seconds:.0f}s)",
+                    f"Generating clip {idx + 1}/{total_clips} ({clip.duration_seconds:.1f}s)",
                     pct,
                 )
 
@@ -304,9 +347,13 @@ class VideoPipelineOrchestrator:
                     last_frame_key if (clip.use_previous_frame and last_frame_key) else None
                 )
 
-                # Combine Visual Style Guide + Audio/Voice Guide + Clip Script for LTX-2.5
+                # Combine Visual Style Guide + Audio/Voice Guide + Clip Script + Rulebook Guardrails
                 prompt_parts = [p for p in (plan.style_guide, plan.audio_guide, clip.script) if p]
-                clip_prompt = "\n\n".join(prompt_parts)
+                clip_prompt = apply_video_rules(
+                    "\n\n".join(prompt_parts),
+                    has_dialogue=bool(clip.dialogue),
+                    allow_camera_look=clip.allow_camera_look,
+                )
 
                 clip_audio_key = clip_audio_keys.get(idx)
                 clip_key = f"tmp/{job.job_id}/clips/clip_{idx:02d}.mp4"
@@ -324,6 +371,7 @@ class VideoPipelineOrchestrator:
                     reference_image_keys=ref_keys,
                     previous_frame_key=prev_frame_key,
                     audio_key=clip_audio_key,
+                    negative_prompt=LTX_NEGATIVE_PROMPT,
                     seed=base_seed + 100 + idx,
                 )
                 clip_gpu_sec = float(getattr(self.providers.video, "last_execution_seconds", 0.0))
@@ -353,18 +401,82 @@ class VideoPipelineOrchestrator:
             job.set_step("clips", "done")
             job.progress_percent = 85
 
-            # 4. Stitch clips together
+            # 4. Post-production soundscape, viral captions & final A/V-locked stitch
             job.set_step("stitch", "in_progress")
-            await report("Joining clips into final video", 90)
+            await report("Mixing soundscape, captions, and stitching final video", 90)
             t_stitch = time.monotonic()
-            final_local = self.stitcher.stitch_clips(clip_local_paths, tmp_root / "final.mp4")
+
+            probed_durs: list[float] = []
+            clip_starts: list[float] = []
+            cursor = 0.0
+            for idx, local_clip in enumerate(clip_local_paths):
+                clip_starts.append(cursor)
+                dur = self.stitcher.probe_video_duration(local_clip) or plan.clips[idx].duration_seconds
+                probed_durs.append(dur)
+                cursor += dur
+            total_timeline_sec = cursor
+
+            # 4a. General ambient soundscape + timestamped SFX cues
+            resolved_cues: list[ResolvedSfxCue] = []
+            for cue in plan.sfx_cues:
+                if 0 <= cue.clip_index < len(clip_starts):
+                    resolved_cues.append(
+                        ResolvedSfxCue(
+                            start_seconds=clip_starts[cue.clip_index] + cue.offset_seconds,
+                            kind=cue.kind,
+                            volume_db=cue.volume_db,
+                            duration_seconds=cue.duration_seconds,
+                        )
+                    )
+            soundscape_wav: Path | None = None
+            if self.stitcher._has_ffmpeg() and (plan.ambient_sound != "none" or resolved_cues):
+                soundscape_wav = render_soundscape_wav(
+                    tmp_root / "soundscape.wav",
+                    total_duration_seconds=total_timeline_sec,
+                    ambient_sound=plan.ambient_sound,
+                    ambient_volume_db=plan.ambient_volume_db,
+                    sfx_cues=resolved_cues,
+                    seed=base_seed + 500,
+                )
+            reverb_mode = resolve_room_reverb_mode(plan.room_reverb, plan.ambient_sound)
+
+            # 4b. Envelope-aligned burned-in viral captions
+            ass_path: Path | None = None
+            if plan.captions and any(c.dialogue for c in plan.clips):
+                cap_inputs = [
+                    ClipCaptionInput(
+                        clip_start_seconds=clip_starts[idx],
+                        clip_duration_seconds=probed_durs[idx],
+                        lead_in_seconds=clip.lead_in_seconds,
+                        speech_duration_seconds=clip_speech_durations.get(idx),
+                        dialogue=clip.dialogue or "",
+                        wav_path=clip_local_wavs.get(idx),
+                    )
+                    for idx, clip in enumerate(plan.clips)
+                    if clip.dialogue
+                ]
+                cap_segments = build_caption_segments(cap_inputs)
+                ass_path = write_ass_subtitles(
+                    cap_segments,
+                    tmp_root / "captions.ass",
+                    aspect_ratio=plan.aspect_ratio,
+                )
+
+            final_local = self.stitcher.stitch_clips(
+                clip_local_paths,
+                tmp_root / "final.mp4",
+                soundscape_wav=soundscape_wav,
+                room_reverb_mode=reverb_mode,
+                subtitle_ass_path=ass_path,
+            )
             final_size = final_local.stat().st_size
             final_key = f"tmp/{job.job_id}/final.mp4"
             self.storage.upload_file(final_local, final_key, content_type="video/mp4")
             job.set_step("stitch", "done")
             job.add_log(
-                f"Stitched {len(clip_local_paths)} clip(s) ({final_size} bytes) and uploaded -> {final_key} "
-                f"in {time.monotonic() - t_stitch:.2f}s"
+                f"Stitched {len(clip_local_paths)} clip(s) ({final_size} bytes, ambient={plan.ambient_sound}, "
+                f"reverb={reverb_mode}, sfx={len(resolved_cues)}, captions={ass_path is not None}) "
+                f"and uploaded -> {final_key} in {time.monotonic() - t_stitch:.2f}s"
             )
 
         # 5. Clean up all intermediate files in R2 immediately to keep storage near 0

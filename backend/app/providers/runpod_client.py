@@ -174,6 +174,7 @@ class RunPodVideoProvider(VideoProvider):
         reference_image_keys: list[str] | None = None,
         previous_frame_key: str | None = None,
         audio_key: str | None = None,
+        negative_prompt: str | None = None,
         seed: int = 42,
     ) -> str:
         payload: dict[str, Any] = {
@@ -194,6 +195,8 @@ class RunPodVideoProvider(VideoProvider):
             payload["previous_frame_key"] = previous_frame_key
         if audio_key:
             payload["audio_key"] = audio_key
+        if negative_prompt:
+            payload["negative_prompt"] = negative_prompt
         output, exec_sec = await self._client.run_and_wait(payload)
         self.last_execution_seconds = exec_sec
         return str(output.get("output_key", output_key))

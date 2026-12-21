@@ -76,6 +76,14 @@ class VoiceSpec(BaseModel):
     ref_text: str | None = Field(default=None, max_length=1000)
 
 
+class SfxCueInput(BaseModel):
+    clip_index: int = Field(default=0, ge=0, le=60)
+    offset_seconds: float = Field(default=0.0, ge=0.0, le=10.0)
+    kind: str = Field(min_length=1, max_length=64)
+    volume_db: float = Field(default=-18.0, ge=-50.0, le=-3.0)
+    duration_seconds: float | None = Field(default=None, gt=0.0, le=15.0)
+
+
 class PersonalizedClipInput(BaseModel):
     script: str = Field(min_length=3, max_length=10000)
     duration_seconds: float = Field(default=5.0, gt=0, le=10.0)
@@ -85,8 +93,9 @@ class PersonalizedClipInput(BaseModel):
     speaker: str | None = Field(default=None, max_length=64)
     dialogue: str | None = Field(default=None, max_length=2000)
     voice_instruct: str | None = Field(default=None, max_length=1000)
-    lead_in_seconds: float = Field(default=0.25, ge=0.0, le=3.0)
-    tail_seconds: float = Field(default=0.75, ge=0.0, le=4.0)
+    lead_in_seconds: float = Field(default=0.15, ge=0.0, le=3.0)
+    tail_seconds: float = Field(default=0.35, ge=0.0, le=4.0)
+    allow_camera_look: bool = False
 
 
 class PersonalizedVideoPayload(BaseModel):
@@ -96,6 +105,11 @@ class PersonalizedVideoPayload(BaseModel):
     audio_guide: str = Field(default="", max_length=3000)
     seed: int | None = Field(default=None, ge=0, le=2147483647)
     voice_cast: dict[str, VoiceSpec] = Field(default_factory=dict)
+    ambient_sound: str = Field(default="room_tone", max_length=64)
+    ambient_volume_db: float = Field(default=-40.5, ge=-60.0, le=-15.0)
+    room_reverb: Literal["auto", "cabin", "room", "outdoor", "none"] = "auto"
+    sfx_cues: list[SfxCueInput] = Field(default_factory=list)
+    captions: bool = True
     resources: list[PersonalizedResource] = Field(default_factory=list)
     clips: list[PersonalizedClipInput] = Field(min_length=1, max_length=60)
     phone_model: str = Field(default="Unknown Device", max_length=128)
