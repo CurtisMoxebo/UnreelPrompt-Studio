@@ -20,11 +20,11 @@ This is a **living, general-purpose production rulebook** applied automatically 
 
 ---
 
-## 2. Eye-Line & Fourth-Wall Discipline (LTX-2.5 Video Model)
+## 2. Strict Never-Face-Camera & Eye-Line Discipline (Flux + LTX-2.5)
 
-1. **Strict In-Scene Eye-Lines During Dialogue:** While characters speak to one another, eyes stay locked strictly on each other or in-scene subjects—never snapping toward or staring at the camera lens (unless the scene is explicitly a direct-to-camera monologue/vlog).
-2. **Isolate Camera-Look Reaction Beats:** Never combine spoken dialogue and *"stares into the camera"* in the same clip. Video diffusion propagates *"into the camera"* across the entire clip from frame 1. Put any fourth-wall camera look into its own short **2.5–3.5s silent clip** (`use_previous_frame=true`, no `dialogue`, `allow_camera_look=true`).
-3. **Single-Subject Fourth-Wall Lock:** On an `allow_camera_look=true` beat with multiple people in frame, explicitly direct every non-reacting character to keep their gaze **away from the lens** (looking forward or at another subject) so both actors don't turn and pose at the camera together.
+1. **Characters Must NEVER Face or Look Directly at the Camera:** In third-person narrative videos (comedy, drama, action, etc.), **no character may face directly into or make eye contact with the camera lens**—not in opening stills, not during dialogue, and not during silent reaction beats (unless the user explicitly requests a direct-to-camera vlog or monologue via `allow_camera_look=true`).
+2. **Keep All Reactions Strictly In-World:** For comedic or dramatic reaction beats after a punchline, keep the reacting character's face and eyes inside the scene (e.g., blinking in stunned silence at the speaker, shaking their head, or slowly dropping their gaze forward/down in disbelief) rather than turning to look at the lens.
+3. **Candid Angled Heads in Opening Keyframes:** Frame subjects in natural three-quarter or angled profiles looking at each other or off-axis into the environment—never straight-on passport/portrait poses facing the lens.
 
 ---
 

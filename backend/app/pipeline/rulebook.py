@@ -21,9 +21,9 @@ DIRECTOR_RULEBOOK = """MANDATORY GENERAL PRODUCTION RULEBOOK (apply to EVERY vid
    - Specify unambiguous spatial framing. For side-by-side seated scenes, frame straight in front looking squarely back on one horizontal plane and avoid environmental shorthand traps (e.g., never put "windows behind them" in a front-facing seat shot—describe what is directly behind their backs).
    - Explicitly anchor skin tone, age, and key physical features so wardrobe/role priors never override intended casting.
    - Visually show the stakes/trigger in frame. When a speaking character addresses a crowd or room, frame them in a 3/4 front-side profile facing those people (showing facial urgency without staring at the camera or turning 100% back-to-camera).
-2. EYE-LINE & FOURTH-WALL DISCIPLINE:
-   - During spoken dialogue clips, keep eye-lines strictly locked between characters or onto in-scene objects—never snapping toward the lens (unless a direct-to-camera vlog/monologue).
-   - Never combine dialogue and "stares into the camera" in the same clip; isolate fourth-wall reaction beats into a dedicated 2.5-3.5s silent clip (allow_camera_look=true) and explicitly keep other visible characters looking away from the lens.
+2. STRICT NEVER-FACE-CAMERA & EYE-LINE DISCIPLINE:
+   - Characters MUST NEVER face directly toward or make eye contact with the camera lens in any shot (opening stills, dialogue, or silent reactions), unless the user explicitly asks for a direct-to-camera vlog/monologue (allow_camera_look=true).
+   - Keep all dialogue and reaction eye-lines strictly inside the scene (looking at each other, down/away, or at in-scene objects)—never breaking the fourth wall or posing straight toward the lens.
 3. LIP-SYNC, CONTINUITY CHAINS & LIVING ACTING:
    - Cap consecutive use_previous_frame=true chains at 3 handoffs max (4 clips) to prevent cumulative wardrobe/identity morphing.
    - On speaker-switch handoffs (previous listener becomes new speaker), relax previous_frame_strength to 0.78 and explicitly direct their lips and jaw to open immediately on frame 1.
@@ -54,7 +54,8 @@ IMAGE_KONTEXT_GUARDRAIL = (
 )
 
 IMAGE_EYELINE_GUARDRAIL = (
-    "Candid unposed moment with natural in-scene eye-lines; subjects are NOT posing or staring into the camera lens."
+    "Candid third-person cinema still with natural angled head positions and strict in-scene eye-lines; "
+    "NO character faces directly at the camera or makes eye contact with the lens."
 )
 
 
@@ -76,7 +77,7 @@ def apply_image_rules(
         if "physically accurate room" not in lower and "physically coherent room geometry" not in lower:
             additions.append(IMAGE_POSITIVE_GUARDRAIL)
 
-    if not allow_camera_look and "into the camera" not in lower and "at the camera" not in lower:
+    if not allow_camera_look and "no character faces directly at the camera" not in lower:
         additions.append(IMAGE_EYELINE_GUARDRAIL)
 
     if not additions:
@@ -134,8 +135,8 @@ VIDEO_HAND_STABILITY_RULE = (
 )
 
 VIDEO_EYELINE_LOCK_RULE = (
-    "All subjects keep authentic in-scene eye-lines strictly locked onto each other or their surroundings, "
-    "never snapping or staring into the camera lens."
+    "Strict third-person cinematic camera: NO character ever faces directly toward the camera or makes eye contact "
+    "with the lens at any moment; all heads and gazes remain angled naturally toward each other or in-scene surroundings."
 )
 
 VIDEO_SINGLE_CAM_LOOK_RULE = (
@@ -162,7 +163,8 @@ VIDEO_SILENT_RULE = (
 LTX_NEGATIVE_PROMPT = (
     "blurry, out of focus, distorted face, deformed hands, extra fingers, blurry waving hands, "
     "sealed closed mouth while speaking, broken lip sync, morphing clothes, changing shirt collar, "
-    "frozen mannequin background person, motionless rigid listener, sudden stare into camera, "
+    "frozen mannequin background person, motionless rigid listener, character facing directly at camera, "
+    "eye contact with camera lens, staring into camera, breaking fourth wall, posing for camera, "
     "morphing identity, popping background people, flickering, jittery motion, waxy CGI skin, "
     "split screen, artificial divider wall, low quality, watermark, text overlay, muffled distorted audio, fake laugh track"
 )
@@ -201,7 +203,7 @@ def apply_video_rules(
         if "single designated reacting character" not in lower:
             rules.append(VIDEO_SINGLE_CAM_LOOK_RULE)
     else:
-        if "never snapping or staring into the camera" not in lower:
+        if "never faces directly toward the camera" not in lower:
             rules.append(VIDEO_EYELINE_LOCK_RULE)
 
     if has_dialogue:
@@ -227,7 +229,8 @@ def apply_video_rules(
 _CAMERA_LOOK_RE = re.compile(
     r"(?<!never\s)(?<!not\s)\b(stare[sd]?\s+(?:deadpan\s+)?(?:straight\s+)?into\s+the\s+camera|"
     r"look(?:s|ing)?\s+(?:straight\s+|directly\s+)?(?:into|at)\s+the\s+camera|"
-    r"eyes\s+locked\s+on\s+the\s+lens)\b",
+    r"fac(?:e[sd]?|ing)\s+(?:straight\s+|directly\s+)?(?:toward|at|into)\s+the\s+camera|"
+    r"eyes\s+(?:locked\s+on|straight\s+into)\s+the\s+(?:lens|camera))\b",
     re.I,
 )
 
@@ -254,11 +257,11 @@ def validate_plan_rules(plan: "VideoPlan") -> list[str]:
         else:
             prev_chain = 0
 
-        # 2. Flag mixing spoken dialogue + camera stare inside the same clip
-        if clip.dialogue and _CAMERA_LOOK_RE.search(clip.script) and not clip.allow_camera_look:
+        # 2. Flag ANY clip (dialogue or silent) instructing characters to face/look into the camera
+        if _CAMERA_LOOK_RE.search(clip.script) and not clip.allow_camera_look:
             warnings.append(
-                f"Rulebook warning (Clip {num}): dialogue clip mentions looking/staring into the camera; "
-                f"isolate camera-look beats into a separate silent clip to prevent premature eye-line snaps."
+                f"Rulebook warning (Clip {num}): clip mentions facing/looking into the camera without "
+                f"allow_camera_look=True; keep all character eye-lines strictly inside the scene."
             )
 
         # 3. Flag overly long spoken lines that risk exceeding 10s or dragging short-form pace

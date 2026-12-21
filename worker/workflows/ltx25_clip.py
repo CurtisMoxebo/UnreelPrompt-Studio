@@ -19,7 +19,8 @@ LTX_DISTILLED_SIGMAS_STAGE2 = "0.85, 0.7250, 0.4219, 0.0"
 DEFAULT_NEGATIVE_PROMPT = (
     "blurry, out of focus, distorted face, deformed hands, extra fingers, blurry waving hands, "
     "sealed closed mouth while speaking, broken lip sync, morphing clothes, changing shirt collar, "
-    "frozen mannequin background person, motionless rigid listener, sudden stare into camera, "
+    "frozen mannequin background person, motionless rigid listener, character facing directly at camera, "
+    "eye contact with camera lens, staring into camera, breaking fourth wall, posing for camera, "
     "morphing identity, popping background people, flickering, jittery motion, waxy CGI skin, "
     "split screen, artificial divider wall, low quality, watermark, text overlay, muffled distorted audio, fake laugh track"
 )

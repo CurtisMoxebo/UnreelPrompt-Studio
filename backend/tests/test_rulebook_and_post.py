@@ -55,11 +55,11 @@ def test_tts_rules_ground_urgent_female_voice_and_brisk_pace() -> None:
 def test_image_and_video_rules_enforce_eyelines_and_living_acting() -> None:
     img_prompt = apply_image_rules("Two people seated on a plane")
     assert "physically accurate room" in img_prompt.lower()
-    assert "not posing or staring into the camera" in img_prompt.lower()
+    assert "no character faces directly at the camera" in img_prompt.lower()
 
     kontext_prompt = apply_image_rules("Merge subjects", is_kontext=True, allow_camera_look=True)
     assert "zero collage seams" in kontext_prompt.lower()
-    assert "not posing or staring" not in kontext_prompt.lower()
+    assert "no character faces directly at the camera" not in kontext_prompt.lower()
 
     vid_dialogue = apply_video_rules(
         "Father talks to son",
@@ -68,17 +68,21 @@ def test_image_and_video_rules_enforce_eyelines_and_living_acting() -> None:
         speaker_switched=True,
     )
     assert "continuously alive" in vid_dialogue.lower()
-    assert "never snapping or staring into the camera" in vid_dialogue.lower()
+    assert "no character ever faces directly toward the camera" in vid_dialogue.lower()
     assert "tight natural sync" in vid_dialogue.lower()
     assert "never keeping their mouth sealed shut" in vid_dialogue.lower()
     assert "below chest level" in vid_dialogue.lower()
     assert resolve_previous_frame_strength(speaker_switched=True) == 0.78
     assert resolve_previous_frame_strength(speaker_switched=False) == 0.92
 
-    vid_silent_cam = apply_video_rules("Son turns to lens", has_dialogue=False, allow_camera_look=True)
+    vid_silent_in_world = apply_video_rules("Son drops his head in defeat", has_dialogue=False, allow_camera_look=False)
+    assert "no character speaks" in vid_silent_in_world.lower()
+    assert "no character ever faces directly toward the camera" in vid_silent_in_world.lower()
+
+    vid_silent_cam = apply_video_rules("Vlogger turns to lens", has_dialogue=False, allow_camera_look=True)
     assert "no character speaks" in vid_silent_cam.lower()
     assert "single designated reacting character" in vid_silent_cam.lower()
-    assert "never snapping or staring into the camera" not in vid_silent_cam.lower()
+    assert "no character ever faces directly toward the camera" not in vid_silent_cam.lower()
 
 
 def test_validate_plan_rules_flags_mixed_dialogue_camera_stare() -> None:
