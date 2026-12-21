@@ -20,10 +20,10 @@ DIRECTOR_RULEBOOK = """MANDATORY GENERAL PRODUCTION RULEBOOK (apply to EVERY vid
 1. CAMERA, GEOMETRY & IDENTITY:
    - Specify unambiguous spatial framing. For side-by-side seated scenes, frame straight in front looking squarely back on one horizontal plane and avoid environmental shorthand traps (e.g., never put "windows behind them" in a front-facing seat shot—describe what is directly behind their backs).
    - Explicitly anchor skin tone, age, and key physical features so wardrobe/role priors never override intended casting.
-   - Visually show the stakes/trigger in frame. When a speaking character addresses a crowd or room, frame them in a 3/4 front-side profile facing those people (showing facial urgency without staring at the camera or turning 100% back-to-camera).
+   - Visually show the stakes/trigger in frame. When a speaking character calls out to a crowd or room, NEVER place the camera directly in front of them (video models rotate callers straight toward the lens); place the camera behind or strictly 90° beside them so addressing the crowd faces away from or across the camera.
 2. STRICT NEVER-FACE-CAMERA & EYE-LINE DISCIPLINE:
    - Characters MUST NEVER face directly toward or make eye contact with the camera lens in any shot (opening stills, dialogue, or silent reactions), unless the user explicitly asks for a direct-to-camera vlog/monologue (allow_camera_look=true).
-   - Keep all dialogue and reaction eye-lines strictly inside the scene (looking at each other, down/away, or at in-scene objects)—never breaking the fourth wall or posing straight toward the lens.
+   - Keep all dialogue and reaction eye-lines strictly inside the scene (looking at each other, down/away, or at in-scene objects)—keep the speaker's head consistently angled toward their partner on every syllable with zero forward head-rolls or exaggerated O-mouths toward the lens.
 3. LIP-SYNC, CONTINUITY CHAINS & LIVING ACTING:
    - Cap consecutive use_previous_frame=true chains at 3 handoffs max (4 clips) to prevent cumulative wardrobe/identity morphing.
    - On speaker-switch handoffs (previous listener becomes new speaker), relax previous_frame_strength to 0.78 and explicitly direct their lips and jaw to open immediately on frame 1.
@@ -124,8 +124,8 @@ def apply_tts_rules(voice_description: str, voice_instruct: str) -> str:
 # 4. Video Motion, Lip-Sync, Continuity & Eye-Line Guardrails (LTX-2.5)
 # ---------------------------------------------------------------------------
 VIDEO_LIVING_ACTING_RULE = (
-    "Every visible person in frame remains continuously alive throughout the clip with natural blinking, "
-    "steady breathing, and subtle head or facial micro-reactions—never frozen or rigid."
+    "Every visible person in frame—including background extras—remains subtly alive throughout the clip with natural "
+    "blinking, steady breathing, and organic micro head or facial reactions—never frozen like cardboard cutouts."
 )
 
 VIDEO_HAND_STABILITY_RULE = (
@@ -136,7 +136,8 @@ VIDEO_HAND_STABILITY_RULE = (
 
 VIDEO_EYELINE_LOCK_RULE = (
     "Strict third-person cinematic camera: NO character ever faces directly toward the camera or makes eye contact "
-    "with the lens at any moment; all heads and gazes remain angled naturally toward each other or in-scene surroundings."
+    "with the lens at any moment; speakers keep their heads steadily angled toward their conversation partner "
+    "throughout every word without rolling forward toward the lens."
 )
 
 VIDEO_SINGLE_CAM_LOOK_RULE = (
@@ -146,7 +147,7 @@ VIDEO_SINGLE_CAM_LOOK_RULE = (
 
 VIDEO_LIPSYNC_RULE = (
     "Only the designated speaking character clearly parts their lips and animates their jaw, mouth, and cheeks "
-    "in tight natural sync with every syllable of the provided voice track; "
+    "naturally (without exaggerated wide O-mouth distortions) in tight sync with every syllable of the provided voice track; "
     "all listening characters keep their lips closed while reacting expressively with eyes and brows."
 )
 
@@ -156,8 +157,8 @@ VIDEO_SPEAKER_SWITCH_UNLOCK_RULE = (
 )
 
 VIDEO_SILENT_RULE = (
-    "No character speaks; every person keeps their mouth naturally closed while conveying emotion through eyes, "
-    "blinking, and subtle posture shifts."
+    "No character speaks; every person keeps their mouth naturally closed (restrained expression, no open-mouth laughing) "
+    "while conveying emotion through eyes, blinking, and subtle posture shifts."
 )
 
 LTX_NEGATIVE_PROMPT = (
@@ -196,7 +197,7 @@ def apply_video_rules(
     lower = base.lower()
     rules: list[str] = []
 
-    if "continuously alive" not in lower:
+    if "remains subtly alive" not in lower:
         rules.append(VIDEO_LIVING_ACTING_RULE)
 
     if allow_camera_look:
@@ -209,7 +210,7 @@ def apply_video_rules(
     if has_dialogue:
         if speaker_switched and "never keeping their mouth sealed shut" not in lower:
             rules.append(VIDEO_SPEAKER_SWITCH_UNLOCK_RULE)
-        if "tight natural sync with every syllable" not in lower:
+        if "in tight sync with every syllable" not in lower:
             rules.append(VIDEO_LIPSYNC_RULE)
     else:
         if "no character speaks" not in lower:

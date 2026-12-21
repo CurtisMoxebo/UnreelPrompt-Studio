@@ -13,8 +13,10 @@ from app.pipeline.audio_post import (
 )
 from app.pipeline.captions import (
     ClipCaptionInput,
+    TimedWord,
     build_caption_segments,
     chunk_dialogue_for_captions,
+    project_whisper_timestamps_to_script,
     write_ass_subtitles,
 )
 from app.pipeline.ffmpeg_stitcher import FFmpegStitcher
@@ -67,9 +69,9 @@ def test_image_and_video_rules_enforce_eyelines_and_living_acting() -> None:
         allow_camera_look=False,
         speaker_switched=True,
     )
-    assert "continuously alive" in vid_dialogue.lower()
+    assert "remains subtly alive" in vid_dialogue.lower()
     assert "no character ever faces directly toward the camera" in vid_dialogue.lower()
-    assert "tight natural sync" in vid_dialogue.lower()
+    assert "in tight sync" in vid_dialogue.lower()
     assert "never keeping their mouth sealed shut" in vid_dialogue.lower()
     assert "below chest level" in vid_dialogue.lower()
     assert resolve_previous_frame_strength(speaker_switched=True) == 0.78
@@ -77,6 +79,7 @@ def test_image_and_video_rules_enforce_eyelines_and_living_acting() -> None:
 
     vid_silent_in_world = apply_video_rules("Son drops his head in defeat", has_dialogue=False, allow_camera_look=False)
     assert "no character speaks" in vid_silent_in_world.lower()
+    assert "restrained expression" in vid_silent_in_world.lower()
     assert "no character ever faces directly toward the camera" in vid_silent_in_world.lower()
 
     vid_silent_cam = apply_video_rules("Vlogger turns to lens", has_dialogue=False, allow_camera_look=True)
@@ -165,8 +168,33 @@ def test_captions_chunking_and_ass_generation(tmp_path: Path) -> None:
 
     son_chunks = chunk_dialogue_for_captions("Dad, seriously? This is NOT the time! Someone literally needs help right now!")
     assert son_chunks[0] == "Dad, seriously?"
+    assert "This is NOT the time!" in son_chunks
+    assert not any(c in ("This", "They're") for c in son_chunks)
     assert not any(c.lower().endswith(" the") for c in son_chunks)
-    assert all(c[0].isupper() for c in son_chunks if c in ("Dad, seriously?",))
+
+    dad_chunks = chunk_dialogue_for_captions(
+        "See? They're calling for a doctor—not a software engineer. Nobody on this plane is begging for Python."
+    )
+    assert not any(c == "They're" for c in dad_chunks)
+
+    # Verify Whisper word-timestamp projection preserves exact script spelling & acronyms (P.D.F.)
+    projected = project_whisper_timestamps_to_script(
+        ["Go", "save", "him", "as", "a", "P.D.F."],
+        [
+            TimedWord("go", 0.50, 0.70),
+            TimedWord("save", 0.72, 0.98),
+            TimedWord("him", 1.00, 1.18),
+            TimedWord("as", 1.30, 1.45),
+            TimedWord("a", 1.46, 1.54),
+            TimedWord("p", 1.56, 1.72),
+            TimedWord("d", 1.74, 1.90),
+            TimedWord("f", 1.92, 2.20),
+        ],
+        clip_duration=3.0,
+    )
+    assert [w.text for w in projected] == ["Go", "save", "him", "as", "a", "P.D.F."]
+    assert abs(projected[-1].start - 1.56) < 0.01
+    assert abs(projected[-1].end - 2.20) < 0.01
 
     # Verify acoustic speech-island alignment skips mid-sentence silence cleanly
     import math

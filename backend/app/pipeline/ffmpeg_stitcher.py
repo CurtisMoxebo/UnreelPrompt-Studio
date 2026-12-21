@@ -131,11 +131,12 @@ class FFmpegStitcher:
         return output_wav
 
     def trim_tts_silence(self, input_wav: Path, output_wav: Path) -> tuple[Path, float | None]:
-        """Strip dead leading and trailing silence from raw TTS output to tighten clip seams."""
+        """Strip dead leading/trailing silence AND cap excessive internal TTS pauses (>0.35s -> 0.22s)."""
         output_wav.parent.mkdir(parents=True, exist_ok=True)
         if self._has_ffmpeg():
             af = (
-                "silenceremove=start_periods=1:start_silence=0.02:start_threshold=-45dB,"
+                "silenceremove=start_periods=1:start_silence=0.02:start_threshold=-45dB"
+                ":stop_periods=-1:stop_duration=0.26:stop_threshold=-43dB:stop_silence=0.0,"
                 "areverse,"
                 "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-45dB,"
                 "areverse"
@@ -178,7 +179,8 @@ class FFmpegStitcher:
         output_wav.parent.mkdir(parents=True, exist_ok=True)
         if self._has_ffmpeg():
             delay_ms = max(0, int(round(lead_in_seconds * 1000)))
-            filters: list[str] = []
+            # Normalize speech loudness first so VoiceDesign and VoiceClone clips match across cuts
+            filters: list[str] = ["loudnorm=I=-18:TP=-1.5:LRA=11", "aresample=48000"]
             dist = (mic_distance or "close").strip().lower()
             if dist == "mid":
                 filters.append("highpass=f=150,lowpass=f=7200,aecho=0.85:0.8:23|41:0.15|0.07,volume=-1.5dB")
@@ -188,7 +190,6 @@ class FFmpegStitcher:
                 filters.append(f"adelay={delay_ms}|{delay_ms}")
             filters.extend(
                 [
-                    "aresample=48000",
                     "aformat=sample_fmts=s16:channel_layouts=stereo",
                     "apad",
                     f"atrim=0:{target_duration_seconds:.6f}",

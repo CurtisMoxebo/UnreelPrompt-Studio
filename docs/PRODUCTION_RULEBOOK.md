@@ -12,9 +12,9 @@ This is a **living, general-purpose production rulebook** applied automatically 
 2. **Avoid Environmental Shorthand Traps:** Image models latch onto clichés (e.g., mentioning *"windows"* in a tight vertical vehicle/room two-shot causes the model to tile a horizontal row of windows directly behind everyone's backs like a sideways bench). In front-facing shots, describe what is *physically behind the subjects' backs* (receding seat rows, solid wall, shelves, backdrop) and keep side-wall features off-camera or strictly anchored to one edge.
 3. **Explicit Physical Identity Anchors:** Do not rely on a single demographic word when wardrobe or age stereotypes pull the image model toward a competing training prior. Explicitly anchor skin tone, hair texture, facial features, and age whenever character identity matters across a scene.
 4. **Unified Scene Keyframes:** When characters are newly invented (no uploaded personal photos), render the opening still directly in `FLUX.1-Krea-dev` as one unified photograph so lighting, color temperature, and room geometry are 100% consistent. Reserve `FLUX.1-Kontext-dev` for compositing user-uploaded photo references.
-5. **Show the Visual Stakes & Use 3/4 Angles for Crowd/Room Callers:**
+5. **Show the Visual Stakes & Place Crowd-Caller Cameras Behind or 90° Beside the Caller:**
    - Visually show whatever triggers the scene (person, prop, event) inside the frame.
-   - When a speaking character addresses other people in a room, crowd, or corridor, frame them in a **three-quarter front-side profile** aimed toward those people—showing their urgent face and moving mouth WITHOUT staring dead-center into the camera lens AND WITHOUT turning 100% back-to-camera.
+   - When a speaking character calls out to a crowd, room, or aisle, **NEVER place the camera directly in front of them** (video diffusion will rotate the speaker straight toward the camera lens as soon as they start calling out). Position the camera **behind or strictly 90° beside** the caller so addressing the crowd is physically angled *away from* or *across* the lens—never toward it.
 6. **Pre-Video Keyframe Gate (`--preview-keyframes` → Inspect → `--use-previewed-keyframes`):**
    - Always preview and visually inspect the opening Flux stills (~45s, ~\$0.03) **before** launching a full multi-clip LTX-2.5 render. Fix any wrong casting, skin tone, seating geometry, or awkward blocking at the image stage, then lock those exact approved PNGs as Frame 0 via `--use-previewed-keyframes`.
 
@@ -24,7 +24,8 @@ This is a **living, general-purpose production rulebook** applied automatically 
 
 1. **Characters Must NEVER Face or Look Directly at the Camera:** In third-person narrative videos (comedy, drama, action, etc.), **no character may face directly into or make eye contact with the camera lens**—not in opening stills, not during dialogue, and not during silent reaction beats (unless the user explicitly requests a direct-to-camera vlog or monologue via `allow_camera_look=true`).
 2. **Keep All Reactions Strictly In-World:** For comedic or dramatic reaction beats after a punchline, keep the reacting character's face and eyes inside the scene (e.g., blinking in stunned silence at the speaker, shaking their head, or slowly dropping their gaze forward/down in disbelief) rather than turning to look at the lens.
-3. **Candid Angled Heads in Opening Keyframes:** Frame subjects in natural three-quarter or angled profiles looking at each other or off-axis into the environment—never straight-on passport/portrait poses facing the lens.
+3. **Keep Speaker Head Angled Toward Partner (Zero Forward "O-Mouth" Rolls):** During side-to-side dialogue, direct the speaker to keep their head and gaze steadily angled toward their conversation partner on every syllable—preventing diffusion models from rolling the speaker's head forward toward the lens mid-word with exaggerated wide open mouths.
+4. **Candid Angled Heads in Opening Keyframes:** Frame subjects in natural three-quarter or angled profiles looking at each other or off-axis into the environment—never straight-on passport/portrait poses facing the lens.
 
 ---
 
@@ -32,7 +33,7 @@ This is a **living, general-purpose production rulebook** applied automatically 
 
 1. **Speaker-Switch Lip-Sync Unlock:** When a `use_previous_frame=true` clip hands dialogue to a character who was *silent with closed lips* at the end of the previous clip, locking Frame 0 at `0.95` strength can freeze their lips shut through the entire new line. Automatically drop `previous_frame_strength` to **`0.78`** on speaker-switch handoffs and explicitly direct the new speaker's mouth and jaw to part and animate immediately from frame 1.
 2. **Cap Consecutive `use_previous_frame` Chains:** Never chain more than **3 consecutive `use_previous_frame=true` clips** (4 generations in a row) without a fresh angle cut or locked reference still—longer chains accumulate gradual wardrobe and identity morphing (e.g., button-up cardigans morphing into pullovers, hoodies morphing into polos).
-3. **Continuous Living Acting (Anti-Mannequin Rule):** Every visible non-speaking character must stay continuously alive throughout the entire clip—natural blinking, breathing, subtle brow/eye tension, micro head tilts—with lips naturally closed. Never describe a listener simply as *"still"*.
+3. **Continuous Living Acting & Restrained Deadpan Holds (Anti-Mannequin Rule):** Every visible non-speaking character—including blurred background extras—must stay subtly alive throughout the shot (natural blinking, breathing, tiny glances, brow/eye reactions) with lips closed. On dry/deadpan silent punchline holds, keep the speaker's face restrained (subtle closed-mouth micro-smirk rather than breaking into a big open-mouth self-laugh).
 4. **Calm Hands Below Chest Level:** Fast hand gestures near faces or chests frequently smear or spawn deformed fingers in video diffusion. Keep hands resting naturally below chest level (on laps, armrests, tables, or out of frame) unless a slow, grounded prop interaction is essential.
 5. **Freeze Audio on Silent Beats:** Whenever a video uses Audio-First TTS, supply a clean silent WAV (`audio_key`) for any silent reaction clip so LTX-2.5 knows nobody is speaking (zero phantom lip movement, zero stray noise).
 
@@ -41,7 +42,7 @@ This is a **living, general-purpose production rulebook** applied automatically 
 ## 4. Voice Casting, Acoustic Distance & Pacing (Qwen3-TTS Engine)
 
 1. **Ground Adult Vocal Registers:** In `VoiceDesign`, intense urgency keywords (*"urgent"*, *"screaming"*, *"panicked"*, *"loud"*) can push female voices into shrill or childlike pitches. Automatically anchor mature adult register (e.g., warm mezzo-soprano/alto with realistic chest resonance).
-2. **Brisk Conversational Pacing:** Direct crisp, natural everyday cadence with zero slow theatrical pauses unless explicitly intending slow narration. Trim dead leading/trailing silence (`silenceremove`) from raw TTS WAVs and use tight seam buffers (`lead_in ≈ 0.12–0.18s`, `tail ≈ 0.25–0.40s`).
+2. **Brisk Conversational Pacing, Pause Capping & Vocal Level Matching:** Direct crisp, natural everyday cadence with zero slow theatrical pauses unless explicitly intending slow narration. Automatically trim dead leading/trailing silence, cap excessive mid-line TTS pauses (`> 0.35s` → `~0.22s`), normalize every clip's speech to a consistent `-18 LUFS` level (so VoiceDesign and VoiceClone clips match seamlessly in volume), and use tight seam buffers (`lead_in ≈ 0.12–0.18s`, `tail ≈ 0.25–0.40s`).
 3. **One Voice Anchor Per Speaker:** Use `VoiceDesign` on a speaker's first line, then automatically lock every subsequent line by that speaker via `Qwen3-TTS Base VoiceClone` so vocal identity stays identical across clips.
 4. **Match Vocal Mic Distance to Shot Framing:** Close-up speakers use `mic_distance="close"`. Speakers positioned farther from the camera (wide shots, down a hallway/aisle, across a room) use `mic_distance="mid"` or `"far"` so FFmpeg applies realistic subtle acoustic distance EQ/air instead of unnatural close-mic presence.
 
@@ -51,8 +52,8 @@ This is a **living, general-purpose production rulebook** applied automatically 
 
 1. **Zero Digital Vacuum Silence:** Layer an environment-matched stereo ambient bed (`ambient_sound`: `room_tone`, `airplane_cabin`, `cafe`, `office`, `city_street`, `rain`, etc.) at ~`-39` to `-42 dBFS` RMS so clip cuts stay invisible and silent beats feel recorded on location.
 2. **Subtle Room Acoustic Glue:** Apply ultra-light early-reflection room ambiance (`4–6%` wet, band-limited) to dialogue so synthesized speech sits naturally inside the physical space. Never add cheesy sitcom laugh tracks.
-3. **Pause-Aware, Linguistically Clean Captions:**
-   - Align caption chunks against **actual spoken speech islands** detected in each clip's WAV envelope (preventing `0.3–0.6s` drift across mid-sentence pauses).
-   - Never end a caption card on a dangling article, preposition, conjunction, or broken verb-object pair (e.g., never split `"the | time!"` or `"save | him"`), and capitalize standalone sentence starts cleanly.
+3. **Word-Level Forced-Aligned, Linguistically Clean Captions:**
+   - Align captions directly against **real word-level timestamps** from local CPU `faster-whisper` (`tiny.en` `int8`) projected onto the exact script text (preserving exact spelling, emphasis, and acronyms like `P.D.F.`) with ±30ms accuracy and \$0 GPU cost.
+   - Never leave stranded 1-word cards (`"They're"`, `"This"`) or dangling articles/prepositions/verbs (`"the | time!"`, `"save | him"`), allow up to 5 short words (`<= 22 chars`) per punchy card, and capitalize standalone sentence starts cleanly.
    - Position captions inside the lower-third safe zone above social-platform UI overlays.
 4. **Exact Platform Specs & Locked A/V Sync:** Center-crop to exact `1080×1920` (or `1920×1080`), lock each clip's audio length to its exact `ffprobe` video duration before interleaved `concat`, normalize loudness, and output `48000 Hz` stereo AAC.

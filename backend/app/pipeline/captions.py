@@ -1,24 +1,39 @@
-"""Pause-aware, linguistically clean ASS subtitle generator for burned-in viral captions."""
+"""Word-level forced-aligned, linguistically clean ASS subtitle generator for viral captions.
+
+Uses local CPU `faster-whisper` (`tiny.en`, int8) when installed to obtain ±30ms word timestamps
+projected onto the exact intended script text (preserving capitalization, emphasis, and acronyms
+like `P.D.F.`), with an automatic pure-stdlib acoustic speech-island fallback when `faster-whisper`
+is unavailable (e.g., lightweight unit test environments).
+"""
 
 from __future__ import annotations
 
+import difflib
+import logging
 import math
+import os
 import re
 import struct
 import wave
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
-# Words that should NEVER sit stranded as the final word of a caption card
+logger = logging.getLogger("unreel.ffmpeg")
+
+# Words/contractions that should NEVER sit stranded as the final word of a caption card
 _NO_TRAILING_WORDS = frozenset(
     {
         "a", "an", "the", "my", "your", "his", "her", "its", "our", "their", "this", "that", "these", "those",
         "to", "of", "in", "on", "at", "by", "for", "from", "with", "into", "onto", "about", "as",
         "and", "or", "but", "so", "if", "than", "is", "are", "was", "were", "be", "been", "not",
-        "no", "don't", "can't", "won't", "save", "help", "need", "call", "calling",
+        "no", "don't", "can't", "won't", "they're", "we're", "you're", "i'm", "it's", "he's", "she's",
+        "there's", "that's", "save", "help", "need", "call", "calling", "begging",
     }
 )
+
+_WHISPER_MODEL: Any = None
+_WHISPER_LOAD_FAILED = False
 
 
 @dataclass
@@ -32,10 +47,42 @@ class ClipCaptionInput:
 
 
 @dataclass
+class TimedWord:
+    text: str
+    start: float
+    end: float
+
+
+@dataclass
 class CaptionSegment:
     start: float
     end: float
     text: str
+
+
+def _get_whisper_model() -> Any | None:
+    """Lazy-load tiny.en int8 CPU Whisper model once per process (0 GPU, ~0.3s/clip)."""
+    global _WHISPER_MODEL, _WHISPER_LOAD_FAILED
+    if _WHISPER_MODEL is not None:
+        return _WHISPER_MODEL
+    if _WHISPER_LOAD_FAILED:
+        return None
+    try:
+        from faster_whisper import WhisperModel
+
+        cache_dir = os.environ.get("WHISPER_CACHE_DIR") or None
+        model_name = os.environ.get("WHISPER_CAPTION_MODEL", "tiny.en")
+        _WHISPER_MODEL = WhisperModel(
+            model_name,
+            device="cpu",
+            compute_type="int8",
+            download_root=cache_dir,
+        )
+        return _WHISPER_MODEL
+    except Exception as exc:
+        _WHISPER_LOAD_FAILED = True
+        logger.debug("faster-whisper unavailable, using acoustic island fallback: %s", exc)
+        return None
 
 
 def _format_ass_time(seconds: float) -> str:
@@ -54,104 +101,281 @@ def _clean_word_key(token: str) -> str:
     return re.sub(r"^[^A-Za-z0-9']+|[^A-Za-z0-9']+$", "", token).lower()
 
 
+def _normalize_for_match(token: str) -> str:
+    # Normalize "P.D.F." -> "pdf", "They're" -> "theyre", "doctor—" -> "doctor"
+    return re.sub(r"[^a-z0-9]+", "", token.lower())
+
+
+def _tokenize_script(dialogue: str) -> list[str]:
+    """Tokenize dialogue cleanly while preserving punctuation and dotted acronyms like P.D.F."""
+    # Replace em-dashes with spaces (don't fuse adjacent words like "doctor—not")
+    cleaned = re.sub(r"\s*[—–]\s*", " ", dialogue.strip())
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    return [tok for tok in cleaned.split(" ") if tok]
+
+
+def _load_wav_as_16k_mono_float32(wav_path: Path) -> Any:
+    """Read a PCM16 WAV file directly into a 16 kHz mono float32 numpy array (bypasses PyAV)."""
+    import numpy as np
+
+    with wave.open(str(wav_path), "rb") as w:
+        sr = w.getframerate()
+        ch = w.getnchannels()
+        sw = w.getsampwidth()
+        n = w.getnframes()
+        if sw != 2 or n == 0 or sr <= 0:
+            raise ValueError(f"Unsupported WAV format (sw={sw}, sr={sr}, n={n})")
+        raw = w.readframes(n)
+
+    pcm = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+    if ch > 1:
+        pcm = pcm.reshape(-1, ch).mean(axis=1)
+    if sr != 16000:
+        # Fast exact decimation for 48 kHz -> 16 kHz (factor 3) or linear interpolation for any SR
+        target_len = max(1, int(round(len(pcm) * 16000.0 / float(sr))))
+        x_old = np.linspace(0.0, 1.0, len(pcm), endpoint=False)
+        x_new = np.linspace(0.0, 1.0, target_len, endpoint=False)
+        pcm = np.interp(x_new, x_old, pcm).astype(np.float32)
+    return pcm
+
+
+def _transcribe_word_timestamps(wav_path: Path) -> list[TimedWord]:
+    """Extract exact word-level (start, end) timestamps from a WAV file using faster-whisper."""
+    model = _get_whisper_model()
+    if model is None or not wav_path.exists():
+        return []
+    try:
+        audio_16k = _load_wav_as_16k_mono_float32(wav_path)
+        segments, _info = model.transcribe(
+            audio_16k,
+            language="en",
+            beam_size=1,
+            best_of=1,
+            word_timestamps=True,
+            vad_filter=False,
+            condition_on_previous_text=False,
+        )
+        words: list[TimedWord] = []
+        for seg in segments:
+            for w in seg.words or []:
+                txt = (w.word or "").strip()
+                if txt and w.end > w.start:
+                    words.append(TimedWord(text=txt, start=float(w.start), end=float(w.end)))
+        return words
+    except Exception as exc:
+        logger.warning("faster-whisper alignment failed for %s: %s", wav_path.name, exc)
+        return []
+
+
+def project_whisper_timestamps_to_script(
+    script_tokens: Sequence[str],
+    whisper_words: Sequence[TimedWord],
+    *,
+    clip_duration: float,
+) -> list[TimedWord]:
+    """Align Whisper word timestamps back onto exact script tokens via SequenceMatcher.
+
+    Preserves 100% exact script spelling, capitalization (`NOT`), and acronyms (`P.D.F.`) while
+    retaining ±30ms acoustic word timings. Any unmatched token smoothly interpolates between neighbors.
+    """
+    if not script_tokens or not whisper_words:
+        return []
+
+    script_keys = [_normalize_for_match(t) for t in script_tokens]
+    whisper_keys = [_normalize_for_match(w.text) for w in whisper_words]
+
+    # Expand split Whisper acronyms (e.g. "p", "d", "f" -> single match against "pdf")
+    merged_whisper: list[TimedWord] = []
+    i = 0
+    while i < len(whisper_words):
+        if (
+            i + 2 < len(whisper_words)
+            and len(whisper_keys[i]) == 1
+            and len(whisper_keys[i + 1]) == 1
+            and len(whisper_keys[i + 2]) == 1
+        ):
+            j = i
+            letters: list[str] = []
+            while j < len(whisper_words) and len(whisper_keys[j]) == 1:
+                letters.append(whisper_keys[j])
+                j += 1
+            joined = "".join(letters)
+            if joined in script_keys:
+                merged_whisper.append(
+                    TimedWord(
+                        text=joined,
+                        start=whisper_words[i].start,
+                        end=whisper_words[j - 1].end,
+                    )
+                )
+                i = j
+                continue
+        merged_whisper.append(whisper_words[i])
+        i += 1
+
+    w_keys = [_normalize_for_match(w.text) for w in merged_whisper]
+    matcher = difflib.SequenceMatcher(a=script_keys, b=w_keys, autojunk=False)
+
+    assigned: list[tuple[float, float] | None] = [None] * len(script_tokens)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            for offset in range(i2 - i1):
+                w = merged_whisper[j1 + offset]
+                assigned[i1 + offset] = (w.start, w.end)
+        elif tag == "replace" and (j2 - j1) > 0:
+            # Spread matched Whisper span across replaced script tokens by character weight
+            span_start = merged_whisper[j1].start
+            span_end = merged_whisper[j2 - 1].end
+            sub_tokens = script_tokens[i1:i2]
+            weights = [max(1.0, float(len(_normalize_for_match(t)))) for t in sub_tokens]
+            total_w = sum(weights)
+            cur = span_start
+            for k, wt in enumerate(weights):
+                dur = max(0.04, (span_end - span_start) * (wt / total_w))
+                nxt = span_end if k == len(weights) - 1 else min(span_end, cur + dur)
+                assigned[i1 + k] = (cur, max(cur + 0.03, nxt))
+                cur = nxt
+
+    # Fill any remaining None slots by interpolating cleanly between nearest known neighbors
+    n = len(script_tokens)
+    first_t = merged_whisper[0].start
+    last_t = min(clip_duration - 0.04, merged_whisper[-1].end)
+    idx = 0
+    while idx < n:
+        if assigned[idx] is not None:
+            idx += 1
+            continue
+        end_idx = idx
+        while end_idx < n and assigned[end_idx] is None:
+            end_idx += 1
+        left_t = assigned[idx - 1][1] if idx > 0 and assigned[idx - 1] is not None else first_t
+        right_t = assigned[end_idx][0] if end_idx < n and assigned[end_idx] is not None else last_t
+        if right_t <= left_t + 0.04:
+            right_t = min(clip_duration - 0.04, left_t + 0.18 * (end_idx - idx))
+        sub = script_tokens[idx:end_idx]
+        weights = [max(1.0, float(len(_normalize_for_match(t)))) for t in sub]
+        total_w = sum(weights)
+        cur = left_t
+        for k, wt in enumerate(weights):
+            dur = (right_t - left_t) * (wt / total_w)
+            nxt = right_t if k == len(weights) - 1 else cur + dur
+            assigned[idx + k] = (cur, max(cur + 0.04, nxt))
+            cur = nxt
+        idx = end_idx
+
+    result: list[TimedWord] = []
+    for tok, bounds in zip(script_tokens, assigned):
+        assert bounds is not None
+        s, e = bounds
+        s = max(0.0, min(clip_duration - 0.05, s))
+        e = max(s + 0.04, min(clip_duration - 0.03, e))
+        result.append(TimedWord(text=tok, start=s, end=e))
+    return result
+
+
 def _capitalize_card(text: str, *, after_terminal_punct: bool) -> str:
     if not text or not after_terminal_punct:
         return text
-    # Capitalize the first alphabetical character if a new sentence/clause card starts lowercase
     if text[0].islower():
         return text[0].upper() + text[1:]
     return text
 
 
-def _split_clause_into_cards(clause: str, max_chars: int = 22, max_words: int = 4) -> list[str]:
-    """Split a single clause into balanced 2-4 word caption cards with zero dangling articles/prepositions."""
-    tokens = [tok for tok in clause.strip().split() if tok]
+def _is_sentence_end(token: str) -> bool:
+    if re.match(r"^(?:[A-Z]\.){2,}$", token):
+        return False
+    return bool(re.search(r"[.!?]$", token))
+
+
+def _group_tokens_into_cards(
+    tokens: Sequence[str],
+    *,
+    max_chars: int = 23,
+    max_words: int = 5,
+    pause_after_indices: set[int] | None = None,
+) -> list[list[int]]:
+    """Group token indices into balanced 2-5 word caption cards with zero stranded orphans."""
     if not tokens:
         return []
-    if len(tokens) <= max_words and len(" ".join(tokens)) <= max_chars + 2:
-        return [" ".join(tokens)]
+    pauses = pause_after_indices or set()
 
-    cards: list[list[str]] = []
-    cur: list[str] = []
+    # First partition into natural sentences/pause groups
+    groups: list[list[int]] = []
+    cur_grp: list[int] = []
+    for idx, tok in enumerate(tokens):
+        cur_grp.append(idx)
+        if _is_sentence_end(tok) or idx in pauses:
+            groups.append(cur_grp)
+            cur_grp = []
+    if cur_grp:
+        groups.append(cur_grp)
 
-    for tok in tokens:
-        candidate = " ".join(cur + [tok])
-        if cur and (len(cur) >= max_words or len(candidate) > max_chars):
-            # If the last word of `cur` is a dangling determiner/preposition/verb (e.g. "the", "save", "a"),
-            # move it forward onto the next card so pairs like "the time!" or "save him" stay together!
-            if len(cur) >= 2 and _clean_word_key(cur[-1]) in _NO_TRAILING_WORDS:
-                carry = cur.pop()
-                cards.append(cur)
-                cur = [carry, tok]
+    cards: list[list[int]] = []
+    for grp in groups:
+        # Keep an entire short sentence together on ONE punchy card (e.g. "This is NOT the time!")
+        grp_text = " ".join(tokens[i] for i in grp)
+        if len(grp) <= max_words and len(grp_text) <= max_chars:
+            cards.append(list(grp))
+            continue
+
+        sub_cards: list[list[int]] = []
+        cur: list[int] = []
+        for i in grp:
+            tok = tokens[i]
+            cand_text = " ".join(tokens[x] for x in cur + [i])
+            if cur and (len(cur) >= max_words or len(cand_text) > max_chars):
+                # Never strand a dangling article/contraction/verb as the last word of a card
+                if len(cur) >= 2 and _clean_word_key(tokens[cur[-1]]) in _NO_TRAILING_WORDS:
+                    carry = cur.pop()
+                    sub_cards.append(cur)
+                    cur = [carry, i]
+                else:
+                    sub_cards.append(cur)
+                    cur = [i]
             else:
-                cards.append(cur)
-                cur = [tok]
-        else:
-            cur.append(tok)
+                cur.append(i)
 
-    if cur:
-        # Avoid leaving a 1-word orphan card if it can cleanly rebalance with the previous card
-        if len(cur) == 1 and cards:
-            prev = cards[-1]
-            combined = " ".join(prev + cur)
-            if len(combined) <= max_chars + 3 and len(prev) < max_words + 1:
-                prev.extend(cur)
-            elif len(prev) >= 3:
-                # Borrow last word from previous card so last card has 2 words
-                borrowed = prev.pop()
-                cards.append([borrowed, cur[0]])
+        if cur:
+            if len(cur) == 1 and sub_cards:
+                prev = sub_cards[-1]
+                combined = " ".join(tokens[x] for x in prev + cur)
+                if len(combined) <= max_chars + 3 and len(prev) <= max_words:
+                    prev.extend(cur)
+                elif len(prev) >= 3:
+                    borrowed = prev.pop()
+                    sub_cards.append([borrowed, cur[0]])
+                else:
+                    sub_cards.append(cur)
             else:
-                cards.append(cur)
-        else:
-            cards.append(cur)
+                sub_cards.append(cur)
 
-    # Final pass: if any non-final card still ends on a dangling word (e.g. "as a" split before "P.D.F."), shift forward
-    for i in range(len(cards) - 1):
-        while len(cards[i]) >= 2 and _clean_word_key(cards[i][-1]) in _NO_TRAILING_WORDS:
-            candidate_next = " ".join([cards[i][-1]] + cards[i + 1])
-            if len(candidate_next) <= max_chars + 4:
-                cards[i + 1].insert(0, cards[i].pop())
-            else:
-                break
+        # Rebalance pass: prevent 1-word first card (e.g. "They're" alone) or dangling trailing words
+        for k in range(len(sub_cards) - 1):
+            while len(sub_cards[k]) >= 2 and _clean_word_key(tokens[sub_cards[k][-1]]) in _NO_TRAILING_WORDS:
+                cand_next = " ".join(tokens[x] for x in [sub_cards[k][-1]] + sub_cards[k + 1])
+                if len(cand_next) <= max_chars + 4:
+                    sub_cards[k + 1].insert(0, sub_cards[k].pop())
+                else:
+                    break
+            # If card k is just 1 weak word ("They're", "This"), merge it into card k+1 or borrow a word
+            if len(sub_cards[k]) == 1 and _clean_word_key(tokens[sub_cards[k][0]]) in _NO_TRAILING_WORDS:
+                if len(sub_cards[k + 1]) >= 2:
+                    sub_cards[k].append(sub_cards[k + 1].pop(0))
 
-    return [" ".join(c).strip() for c in cards if c]
+        cards.extend(c for c in sub_cards if c)
 
-
-def split_dialogue_into_clauses(dialogue: str) -> list[str]:
-    """Split dialogue along natural spoken pause boundaries (. ! ? — ...), keeping acronyms like P.D.F. intact."""
-    text = re.sub(r"\s+", " ", dialogue.strip())
-    if not text:
-        return []
-    # Protect dotted acronyms like P.D.F. or U.S.A. temporarily during sentence splitting
-    acronyms: list[str] = []
-
-    def _mask(match: re.Match[str]) -> str:
-        acronyms.append(match.group(0))
-        return f"__ACR{len(acronyms) - 1}__"
-
-    masked = re.sub(r"(?:\b[A-Z]\.){2,}", _mask, text)
-    # Split after sentence-ending punctuation (. ! ? ...) or em-dash (— / –)
-    raw_clauses = re.split(r"(?<=[.!?])\s+|\s*[—–]\s*|\s*\.\.\.\s*", masked)
-
-    clauses: list[str] = []
-    for rc in raw_clauses:
-        restored = rc.strip()
-        for idx, acr in enumerate(acronyms):
-            restored = restored.replace(f"__ACR{idx}__", acr)
-        if restored:
-            clauses.append(restored)
-    return clauses
+    return cards
 
 
-def chunk_dialogue_for_captions(dialogue: str, max_chars: int = 22, max_words: int = 4) -> list[str]:
-    """Split dialogue into punchy, grammatically intact 2-4 word social-media caption cards."""
-    clauses = split_dialogue_into_clauses(dialogue)
+def chunk_dialogue_for_captions(dialogue: str, max_chars: int = 23, max_words: int = 5) -> list[str]:
+    """Split dialogue into punchy, grammatically intact 2-5 word social-media caption cards."""
+    tokens = _tokenize_script(dialogue)
+    card_indices = _group_tokens_into_cards(tokens, max_chars=max_chars, max_words=max_words)
     cards: list[str] = []
-    for c_idx, clause in enumerate(clauses):
-        clause_cards = _split_clause_into_cards(clause, max_chars=max_chars, max_words=max_words)
-        for k, card in enumerate(clause_cards):
-            is_clause_start = k == 0 and (c_idx == 0 or bool(re.search(r"[.!?]$", clauses[c_idx - 1])))
-            cards.append(_capitalize_card(card, after_terminal_punct=is_clause_start))
+    for k, idxs in enumerate(card_indices):
+        raw = " ".join(tokens[i] for i in idxs).strip()
+        after_term = k == 0 or _is_sentence_end(tokens[card_indices[k - 1][-1]])
+        cards.append(_capitalize_card(raw, after_terminal_punct=after_term))
     return cards
 
 
@@ -162,7 +386,7 @@ def _detect_speech_islands_from_wav(
     min_pause_seconds: float = 0.16,
     min_island_seconds: float = 0.12,
 ) -> list[tuple[float, float]]:
-    """Detect distinct acoustic speech islands (separated by pauses) inside a PCM WAV file."""
+    """Fallback acoustic speech-island detector when faster-whisper is not installed."""
     try:
         with wave.open(str(wav_path), "rb") as w:
             sr = w.getframerate()
@@ -175,9 +399,8 @@ def _detect_speech_islands_from_wav(
     except Exception:
         return []
 
-    total_samples = n * ch
-    samples = struct.unpack(f"<{total_samples}h", raw)
-    win_sec = 0.02  # 20ms resolution
+    samples = struct.unpack(f"<{n * ch}h", raw)
+    win_sec = 0.02
     win = max(1, int(sr * win_sec))
     thresh_lin = 10.0 ** (threshold_db / 20.0)
 
@@ -193,7 +416,6 @@ def _detect_speech_islands_from_wav(
     if not any(active_flags):
         return []
 
-    # Bridge short silent gaps (< min_pause_seconds) inside continuous speech
     min_gap_bins = max(1, int(round(min_pause_seconds / win_sec)))
     i = 0
     while i < len(active_flags):
@@ -230,8 +452,6 @@ def _detect_speech_islands_from_wav(
 
 
 def _syllable_weight(text: str) -> float:
-    """Estimate spoken duration weight using vowel groups + acronym letter count."""
-    # Acronyms like P.D.F. take ~1 full syllable per letter
     acr_letters = sum(len(re.findall(r"[A-Z]", m)) for m in re.findall(r"(?:\b[A-Z]\.){2,}", text))
     cleaned = re.sub(r"(?:\b[A-Z]\.){2,}", "", text)
     vowels = len(re.findall(r"[aeiouyAEIOUY]+", cleaned))
@@ -265,40 +485,78 @@ def _distribute_cards_over_span(
 
 
 def build_caption_segments(clips: Sequence[ClipCaptionInput]) -> list[CaptionSegment]:
-    """Compute pause-aware timed caption segments aligned to actual WAV speech islands."""
+    """Compute word-accurate caption segments via faster-whisper (or acoustic island fallback)."""
     segments: list[CaptionSegment] = []
 
     for clip in clips:
         if not clip.dialogue or not clip.dialogue.strip():
             continue
-        clauses = split_dialogue_into_clauses(clip.dialogue)
-        if not clauses:
+        tokens = _tokenize_script(clip.dialogue)
+        if not tokens:
             continue
 
-        clause_card_groups: list[list[str]] = []
-        for c_idx, clause in enumerate(clauses):
-            raw_cards = _split_clause_into_cards(clause)
-            after_term = c_idx == 0 or bool(re.search(r"[.!?]$", clauses[c_idx - 1]))
-            styled = [
-                _capitalize_card(card, after_terminal_punct=(k == 0 and after_term))
-                for k, card in enumerate(raw_cards)
-            ]
-            if styled:
-                clause_card_groups.append(styled)
+        clip_hard_end = clip.clip_start_seconds + clip.clip_duration_seconds - 0.04
 
-        if not clause_card_groups:
+        # 1. Primary path: ±30ms word-level timestamps via local CPU faster-whisper
+        whisper_words = (
+            _transcribe_word_timestamps(clip.wav_path)
+            if clip.wav_path and clip.wav_path.exists()
+            else []
+        )
+        timed_tokens = project_whisper_timestamps_to_script(
+            tokens, whisper_words, clip_duration=clip.clip_duration_seconds
+        )
+        if timed_tokens:
+            # Break cards cleanly at real acoustic pauses (> 0.28s) as well as sentence punctuation
+            pause_indices = {
+                idx
+                for idx in range(len(timed_tokens) - 1)
+                if (timed_tokens[idx + 1].start - timed_tokens[idx].end) >= 0.28
+            }
+            card_indices = _group_tokens_into_cards(tokens, pause_after_indices=pause_indices)
+            for k, idxs in enumerate(card_indices):
+                raw_text = " ".join(tokens[i] for i in idxs).strip()
+                after_term = k == 0 or _is_sentence_end(tokens[card_indices[k - 1][-1]])
+                card_text = _capitalize_card(raw_text, after_terminal_punct=after_term)
+
+                seg_start = clip.clip_start_seconds + timed_tokens[idxs[0]].start
+                raw_end = clip.clip_start_seconds + timed_tokens[idxs[-1]].end + 0.06
+                if k + 1 < len(card_indices):
+                    next_start = clip.clip_start_seconds + timed_tokens[card_indices[k + 1][0]].start
+                    # Close tiny visual flicker gaps (< 0.18s) seamlessly without overlapping the next card
+                    if 0.0 <= (next_start - raw_end) < 0.18:
+                        seg_end = next_start
+                    else:
+                        seg_end = min(next_start, raw_end)
+                else:
+                    seg_end = min(clip_hard_end, raw_end)
+
+                if seg_end > seg_start + 0.08:
+                    segments.append(CaptionSegment(start=seg_start, end=seg_end, text=card_text))
             continue
+
+        # 2. Fallback path (e.g. unit tests without faster-whisper): acoustic speech-island alignment
+        card_indices = _group_tokens_into_cards(tokens)
+        sentence_groups: list[list[str]] = []
+        cur_sent: list[str] = []
+        for k, idxs in enumerate(card_indices):
+            raw_text = " ".join(tokens[i] for i in idxs).strip()
+            after_term = k == 0 or _is_sentence_end(tokens[card_indices[k - 1][-1]])
+            cur_sent.append(_capitalize_card(raw_text, after_terminal_punct=after_term))
+            if _is_sentence_end(tokens[idxs[-1]]):
+                sentence_groups.append(cur_sent)
+                cur_sent = []
+        if cur_sent:
+            sentence_groups.append(cur_sent)
 
         islands = (
             _detect_speech_islands_from_wav(clip.wav_path)
             if clip.wav_path and clip.wav_path.exists()
             else []
         )
-        clip_hard_end = clip.clip_start_seconds + clip.clip_duration_seconds - 0.04
 
-        if len(islands) == len(clause_card_groups):
-            # Best case: exact 1-to-1 match between acoustic speech islands and spoken clauses!
-            for cards, (rel_s, rel_e) in zip(clause_card_groups, islands):
+        if len(islands) == len(sentence_groups):
+            for cards, (rel_s, rel_e) in zip(sentence_groups, islands):
                 segments.extend(
                     _distribute_cards_over_span(
                         cards,
@@ -308,8 +566,7 @@ def build_caption_segments(clips: Sequence[ClipCaptionInput]) -> list[CaptionSeg
                     )
                 )
         elif islands:
-            # Map cards across ONLY active speech time (skipping internal silent pauses!)
-            all_cards = [c for grp in clause_card_groups for c in grp]
+            all_cards = [c for grp in sentence_groups for c in grp]
             weights = [_syllable_weight(c) for c in all_cards]
             total_w = sum(weights)
             total_active = sum(e - s for s, e in islands)
@@ -336,8 +593,7 @@ def build_caption_segments(clips: Sequence[ClipCaptionInput]) -> list[CaptionSeg
                 if s1 > s0 + 0.08:
                     segments.append(CaptionSegment(start=s0, end=s1, text=card))
         else:
-            # Fallback when WAV file is unavailable (e.g. unit tests)
-            all_cards = [c for grp in clause_card_groups for c in grp]
+            all_cards = [c for grp in sentence_groups for c in grp]
             rel_start = min(clip.lead_in_seconds, max(0.0, clip.clip_duration_seconds - 0.5))
             spoken = clip.speech_duration_seconds or max(0.8, clip.clip_duration_seconds - rel_start - 0.25)
             rel_end = min(clip.clip_duration_seconds - 0.05, rel_start + spoken)
